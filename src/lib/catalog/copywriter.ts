@@ -18,8 +18,12 @@ export type CopyInput = Pick<
 
 export interface PublicCopy {
   description: string;
-  condition_note: string;
+  /** null when nobody has said anything about the condition yet. */
+  condition_note: string | null;
 }
+
+const knowsCondition = (input: Pick<CopyInput, "defects" | "condition_score">) =>
+  input.condition_score !== null || input.defects.length > 0;
 
 const TYPE_ES: Record<Defect["type"], string> = {
   hole: "agujero",
@@ -51,12 +55,14 @@ Reglas para defectos (obligatorias):
 - Prohibido también exagerar hacia arriba: nada de "perfecto", "impecable", "como nuevo" si condition_score < 10 o hay defectos.
 - Puedes mencionar el precio justo como consecuencia del detalle ("por eso su precio especial"), sin cifras.
 - Sin defectos y condition_score ≥ 9.5 → condition_note destaca el excelente estado. Con 10 → "en estado de nuevo".
+- Sin condition_score y sin defectos NO se conoce el estado: description no dice nada sobre él y condition_note va vacía ("").
+- Con defectos pero sin condition_score: describe los defectos sin calificar el estado general.
 - description NO repite los defectos; esos van solo en condition_note.
 - No inventes material, tecnología, fit ni cualidades ("materiales de calidad", "transpirable", "fit moderno") si no están en los datos. Si fit es null, no hables del corte.
 - Una comparación de tela ("similar a Dri-FIT") se redacta como comparación ("tela deportiva ligera, al estilo Dri-FIT"), nunca como tecnología de la prenda.
 - "precio especial" solo si condition_score < 9, y como mucho una vez.`;
 
-const ResponseSchema = z.object({ description: z.string().min(1), condition_note: z.string().min(1) });
+const ResponseSchema = z.object({ description: z.string().min(1), condition_note: z.string() });
 
 const RESPONSE_FORMAT = {
   type: "json_schema",
@@ -118,7 +124,11 @@ export async function generatePublicCopy(
   });
   const content = response.choices[0]?.message?.content;
   if (!content) throw new Error("Copywriter returned no content");
-  return ResponseSchema.parse(JSON.parse(content));
+  const copy = ResponseSchema.parse(JSON.parse(content));
+  // Whatever the model wrote, a note about an unknown condition is invented.
+  if (!knowsCondition(input)) return { ...copy, condition_note: null };
+  if (!copy.condition_note.trim()) throw new Error("Copywriter returned no condition note");
+  return copy;
 }
 
 /** Words that must never reach the public condition note (see SYSTEM rules). */
@@ -131,14 +141,18 @@ export function auditCopy(
   input: Pick<CopyInput, "defects" | "condition_score"> & { fit?: CopyInput["fit"] },
 ): string[] {
   const issues: string[] = [];
-  if (BANNED_CONDITION_WORDS.test(copy.condition_note) || BANNED_CONDITION_WORDS.test(copy.description)) {
+  const note = copy.condition_note ?? "";
+  if (BANNED_CONDITION_WORDS.test(note) || BANNED_CONDITION_WORDS.test(copy.description)) {
     issues.push("Usa palabras alarmistas");
   }
-  if ((input.defects.length > 0 || (input.condition_score ?? 10) < 10) && OVERCLAIM_WORDS.test(copy.condition_note)) {
+  if ((input.defects.length > 0 || (input.condition_score ?? 10) < 10) && OVERCLAIM_WORDS.test(note)) {
     issues.push("Exagera el estado pese a tener defectos");
   }
-  if (input.defects.length > 0 && copy.condition_note.length < 25) {
+  if (input.defects.length > 0 && note.length < 25) {
     issues.push("La nota de estado parece no mencionar los defectos");
+  }
+  if (!knowsCondition(input) && OVERCLAIM_WORDS.test(copy.description)) {
+    issues.push("Habla del estado sin que esté definido");
   }
   if (!input.fit && /\b(corte|fit) (slim|regular|oversize|boxy)\b/i.test(copy.description)) {
     issues.push("Menciona un corte que no está en los datos");

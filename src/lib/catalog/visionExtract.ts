@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { z } from "zod";
+import { guardVisionFields } from "./aiGuards";
 import {
   buildResponseSchema,
   parseExtraction,
@@ -37,8 +38,8 @@ export interface VisionExtractionInput {
 
 /**
  * Draft field keys the vision model reports confidence + evidence for. Photos
- * can't see prices or fine condition, so those keys exist but are asked to
- * stay low-confidence (the confidence policy drops them).
+ * can't see prices or fine condition: those keys stay in the schema, but
+ * `guardVisionFields` never lets them through.
  */
 export const VISION_FIELD_KEYS = [
   "name",
@@ -75,8 +76,9 @@ const obj = (properties: Record<string, unknown>) => ({
 
 /**
  * Same fields as `buildResponseSchema` but the `confidence` object covers the
- * actual vision-relevant draft keys and a new `evidence` object pairs each key
- * with a short phrase explaining where the model saw it.
+ * actual vision-relevant draft keys, a new `evidence` object pairs each key
+ * with a short phrase explaining where the model saw it, and `size_label_text`
+ * carries the literal label text that has to back any size.
  */
 export function buildVisionResponseSchema(ctx: ExtractionContext) {
   const base = buildResponseSchema(ctx) as unknown as {
@@ -95,8 +97,9 @@ export function buildVisionResponseSchema(ctx: ExtractionContext) {
         ...base.schema.properties,
         confidence: obj(Object.fromEntries(VISION_FIELD_KEYS.map((k) => [k, { type: "number" }]))),
         evidence: obj(Object.fromEntries(VISION_FIELD_KEYS.map((k) => [k, { anyOf: [str, { type: "null" }] }]))),
+        size_label_text: { anyOf: [str, { type: "null" }] },
       },
-      required: [...base.schema.required, "evidence"],
+      required: [...base.schema.required, "evidence", "size_label_text"],
     },
   };
 }
@@ -174,17 +177,16 @@ Elige "brand" de la lista del enum, normalizando mayúsculas ("Under armour" →
 Si la marca no existe en la lista: brand = null y brand_unlisted = nombre tal cual.
 
 # Tallas y fit
-- size: infiérela principalmente de las fotos de etiqueta (label). La etiqueta del cuello suele mostrar la talla.
+- size: SOLO a partir del texto que se lee en las fotos de etiqueta (label). Copia ese texto tal cual en size_label_text (ej: "SIZE M", "L/G"). Sin foto de etiqueta o con la talla ilegible: size = null y size_label_text = null. Nunca la deduzcas por la forma o el tamaño de la prenda.
 - brand y estilo: de las fotos de frente (front) y detalle (detail).
-- fit: solo si el corte es inequívoco en la foto; si no, null.
-- fits_like_min/max: solo si se ve escrito o es inequívoco; si no, null.
+- fit: solo si el corte es inequívoco en la foto o la etiqueta lo dice; si no, null.
+- fits_like_min/max: solo si se ve escrito; si no, null.
 
 # Género
-Prenda claramente femenina → female, claramente masculina → male. Solo "unisex" si la etiqueta lo dice. also_unisex true cuando la prenda sirve para ambos.
+female o male solo si la etiqueta o el corte lo muestran sin duda; "unisex" solo si la etiqueta lo dice. Si hay duda: null. also_unisex true solo si se ve claramente que sirve para ambos.
 
 # Estado y precio
-- NO infieras price ni condition_score con confianza alta: las fotos no muestran el precio y el estado se aprecia mal. Devuelve price/compare_at_price null (o confidence < 0.45) salvo que el precio esté claramente visible en una etiqueta.
-- condition_score de 1 a 10 en pasos de 0.5. Solo si el estado es inequívoco; si hay dudas, null o confidence < 0.45.
+- NO infieras price, compare_at_price ni condition_score: los decide el dueño y el sistema los descarta. Devuélvelos null.
 - stock: null salvo que se vea claramente más de una unidad.
 - defects: de las fotos de defecto (defect) y del desgaste visible en las demás. type, zone (en español: "manga", "cuello", "espalda"…), severity (minimal/mild/noticeable), note breve.
 
@@ -216,24 +218,23 @@ function historySection(opts: { examples?: CatalogProduct[]; corrections?: Corre
   if (examples.length > 0) {
     lines.push(
       "## Ejemplos similares (referencia de estilo y atributos; NO los copies ciegamente)",
+      // Size, gender, fit and material belong to each physical piece: not shown.
       ...examples.map((p) => {
-        const attrs = (p.variants ?? []).map((v) =>
-          [
-            v.size ? `talla ${v.size}` : null,
-            v.gender ?? null,
-            v.fit ? `fit ${v.fit}` : null,
-            v.fits_like_min
-              ? `queda ${v.fits_like_min}${v.fits_like_max && v.fits_like_max !== v.fits_like_min ? `-${v.fits_like_max}` : ""}`
-              : null,
-            v.tags?.length ? `tags ${v.tags.join(", ")}` : null,
-            Object.keys(v.metadata ?? {}).length ? JSON.stringify(v.metadata) : null,
-          ]
-            .filter(Boolean)
-            .join(" | "),
-        );
-        return `- "${p.name}" | ${p.brand ?? "sin marca"} | subcat ${p.subcategory_id ?? "?"}\n${attrs
-          .map((a) => `    - ${a}`)
-          .join("\n")}`;
+        const attrs = (p.variants ?? [])
+          .map((v) => {
+            const metadata = Object.entries(v.metadata ?? {}).filter(([key]) => key !== "material");
+            return [
+              v.tags?.length ? `tags ${v.tags.join(", ")}` : null,
+              metadata.length ? JSON.stringify(Object.fromEntries(metadata)) : null,
+            ]
+              .filter(Boolean)
+              .join(" | ");
+          })
+          .filter(Boolean);
+        return [
+          `- "${p.name}" | ${p.brand ?? "sin marca"} | subcat ${p.subcategory_id ?? "?"}`,
+          ...[...new Set(attrs)].map((a) => `    - ${a}`),
+        ].join("\n");
       }),
     );
   }
@@ -310,9 +311,22 @@ export async function extractFromPhotos(
   const json = JSON.parse(message.content) as Record<string, unknown>;
   const evidenceParsed = EvidenceSchema.parse(json.evidence);
   const result = parseExtraction(json, ctx);
+  const guarded = guardVisionFields({
+    fields: result.fields,
+    confidence: result.confidence,
+    sizeLabelText: typeof json.size_label_text === "string" ? json.size_label_text : null,
+    hasLabelPhoto: input.images.some((img) => img.role === "label"),
+    current: input.current,
+  });
 
   const evidence: Record<string, string> = {};
   for (const key of VISION_FIELD_KEYS) evidence[key] = evidenceParsed[key]?.trim() ?? "";
 
-  return { ...result, evidence };
+  return {
+    ...result,
+    fields: guarded.fields,
+    confidence: guarded.confidence,
+    warnings: [...result.warnings, ...guarded.warnings],
+    evidence,
+  };
 }

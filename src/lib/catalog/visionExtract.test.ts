@@ -41,6 +41,7 @@ const visionRaw = {
   brand_unlisted: null,
   subcategory_id: SHORT,
   size: "M",
+  size_label_text: "SIZE M",
   gender: "male",
   also_unisex: false,
   fit: "regular",
@@ -188,7 +189,22 @@ describe("extractFromPhotos", () => {
     expect(result.confidence.brand).toBe(0.95);
     expect(result.evidence.size).toBe("etiqueta: talla M");
     expect(result.evidence.brand).toBe("frente: logo Nike");
-    expect(result.warnings).toEqual([]);
+    // gender (0.7) and fit (0.6) are under the autofill threshold
+    expect(result.fields).not.toHaveProperty("gender");
+    expect(result.fields).not.toHaveProperty("fit");
+    expect(result.warnings).toHaveLength(2);
+  });
+
+  it("does not write a size without a label photo, nor a price or condition", async () => {
+    const guessing = { ...visionRaw, price: 80, condition_score: 9, confidence: { ...visionRaw.confidence, price: 0.99, condition_score: 0.99 } };
+    const create = vi.fn().mockResolvedValue({ choices: [{ message: { content: JSON.stringify(guessing) } }] });
+    const openai = { chat: { completions: { create } } } as unknown as OpenAI;
+
+    const result = await extractFromPhotos(openai, ctx, { images: [{ url: "https://r2.example/front.jpg", role: "front" }] }, "m");
+
+    expect(result.fields).not.toHaveProperty("size");
+    expect(result.fields).not.toHaveProperty("price");
+    expect(result.fields).not.toHaveProperty("condition_score");
   });
 
   it("degrades unknown subcategory ids and flags unlisted brands via parseExtraction", async () => {

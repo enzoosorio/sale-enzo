@@ -29,7 +29,8 @@ export function PriceStep({ draft, locked, tone, set, save, ensureDraft }: StepP
       });
       const body = await res.json();
       if (!res.ok) return toast.error(body.error ?? "No se pudo generar");
-      save({ description: body.description, condition_note: body.condition_note });
+      save({ description: body.description, ...(body.condition_note ? { condition_note: body.condition_note } : {}) });
+      if (!body.condition_note) toast("Sin nota de estado: marca el estado o los defectos y vuelve a generar.", { icon: "ℹ️" });
       if (body.issues?.length) toast(`Revisa el texto: ${body.issues.join(", ")}`, { icon: "⚠️" });
     } finally {
       setGenerating(false);

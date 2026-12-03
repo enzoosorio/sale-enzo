@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
+import { mergePromotions } from "@/lib/catalog/aiGuards";
 import { applyAiFields } from "@/lib/catalog/confidence";
 import { loadExtractionContext } from "@/lib/catalog/catalogContext";
 import { narrowCatalog } from "@/lib/catalog/extract";
@@ -104,31 +105,10 @@ export async function POST(req: Request) {
 
     // Historical promotions fill gaps the vision model left, without overriding
     // what it saw with equal or higher confidence (and never user values).
-    let mergedFields = { ...result.fields } as Partial<DraftFields>;
-    let mergedConfidence = { ...result.confidence };
-    const mergedEvidence = { ...result.evidence };
-
-    for (const p of promotions) {
-      const visionValue = result.fields[p.key as keyof DraftFields];
-      const visionConf = result.confidence[p.key] ?? 0;
-      if (!isEmptyValue(visionValue) && visionConf >= p.confidence) continue;
-
-      if (p.key === "metadata" && !isEmptyValue(visionValue)) {
-        (mergedFields as Record<string, unknown>).metadata = {
-          ...(p.value as Record<string, string>),
-          ...(result.fields.metadata ?? {}),
-        };
-      } else if (p.key === "tags" && !isEmptyValue(visionValue)) {
-        mergedFields.tags = [...new Set([...(p.value as string[]), ...(result.fields.tags ?? [])])];
-      } else {
-        (mergedFields as Record<string, unknown>)[p.key] = p.value;
-      }
-      mergedConfidence[p.key] = p.confidence;
-      mergedEvidence[p.key] = p.evidence;
-    }
+    const inherited = mergePromotions(result, promotions);
 
     // subcategory_id (seen or promoted) must carry its parent category along.
-    ({ fields: mergedFields, confidence: mergedConfidence } = withDerivedCategory(mergedFields, mergedConfidence, ctx));
+    const { fields: mergedFields, confidence: mergedConfidence } = withDerivedCategory(inherited.fields, inherited.confidence, ctx);
 
     const applied = applyAiFields<DraftFields>({
       current: base,
@@ -155,7 +135,7 @@ export async function POST(req: Request) {
           photos: {
             hash,
             raw: result.raw,
-            evidence: mergedEvidence,
+            evidence: inherited.evidence,
             warnings: result.warnings,
             suggested,
             autofilled,
@@ -198,12 +178,6 @@ async function loadPublishedDrafts(): Promise<PublishedDraftRow[]> {
   if (error) throw new Error(`publishedDrafts: ${error.message}`);
   return (data ?? []) as PublishedDraftRow[];
 }
-
-const isEmptyValue = (value: unknown): boolean =>
-  value === null ||
-  value === undefined ||
-  (Array.isArray(value) && value.length === 0) ||
-  (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0);
 
 interface PhotoAnalysisCache {
   hash?: string;

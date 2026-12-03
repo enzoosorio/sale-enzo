@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type OpenAI from "openai";
 import {
   buildResponseSchema,
+  buildVoiceResponseSchema,
   buildSystemPrompt,
   extractDraft,
   narrowCatalog,
@@ -77,6 +78,13 @@ describe("buildResponseSchema", () => {
       Object.values(n).forEach(walk);
     };
     walk(buildResponseSchema(ctx).schema);
+  });
+
+  it("asks dictation, and only dictation, which fields were mentioned", () => {
+    const { schema } = buildVoiceResponseSchema(ctx);
+    expect(schema.required).toEqual(Object.keys(schema.properties));
+    expect(schema.required).toContain("mentioned");
+    expect(buildResponseSchema(ctx).schema.required).not.toContain("mentioned");
   });
 
   it("closes subcategory, brand and refs to the live context", () => {

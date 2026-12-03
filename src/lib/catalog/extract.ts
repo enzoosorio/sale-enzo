@@ -161,6 +161,36 @@ export function buildResponseSchema(ctx: ExtractionContext) {
   } as const;
 }
 
+/** Draft keys a dictation can state or correct; the merge only overrides the owner for these. */
+const MENTIONABLE_KEYS = [
+  "match_kind",
+  "name",
+  "brand",
+  "subcategory_id",
+  "size",
+  "gender",
+  "also_unisex",
+  "fit",
+  "fits_like_min",
+  "fits_like_max",
+  "metadata",
+  "tags",
+  "condition_score",
+  "price",
+  "compare_at_price",
+  "price_notes",
+  "stock",
+  "specs_raw",
+  "defects",
+] as const;
+
+/** Dictation also reports what the utterance actually said. Spreadsheet rows have no previous state to protect. */
+export function buildVoiceResponseSchema(ctx: ExtractionContext) {
+  const base = buildResponseSchema(ctx);
+  const properties = { ...base.schema.properties, mentioned: { type: "array", items: enumOf(MENTIONABLE_KEYS) } };
+  return { ...base, schema: { ...base.schema, properties, required: Object.keys(properties) } };
+}
+
 // ---------------------------------------------------------------------------
 // Prompts
 // ---------------------------------------------------------------------------
@@ -255,6 +285,9 @@ match_reason: una frase en español que explique la decisión.
 ${catalog}`;
 }
 
+const MENTIONED_RULE = `# mentioned
+Lista en "mentioned" SOLO los campos que ESTE dictado dice o corrige explícitamente ("no, es talla L" → ["size"]; "es otra talla del anterior" → ["match_kind", "size"]). Lo que conservas del estado actual o deduces NO va en la lista.`;
+
 export function buildUserPrompt(input: ExtractionInput): string {
   const current =
     input.current && Object.values(input.current).some((v) => v !== null && v !== undefined)
@@ -293,6 +326,8 @@ const RawSchema = z.object({
   neutral_specs: z.string().nullable(),
   defects: z.array(DefectSchema),
   confidence: z.record(z.string(), z.number()),
+  /** Voice only: see `buildVoiceResponseSchema`. */
+  mentioned: z.array(z.string()).optional(),
 });
 export type RawExtraction = z.infer<typeof RawSchema>;
 
@@ -464,12 +499,13 @@ export async function extractDraft(
   input: ExtractionInput,
   model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
 ): Promise<ExtractionResult> {
+  const voice = input.source === "voice";
   const response = await openai.chat.completions.create({
     model,
     temperature: 0,
-    response_format: { type: "json_schema", json_schema: buildResponseSchema(ctx) },
+    response_format: { type: "json_schema", json_schema: voice ? buildVoiceResponseSchema(ctx) : buildResponseSchema(ctx) },
     messages: [
-      { role: "system", content: buildSystemPrompt(ctx) },
+      { role: "system", content: voice ? `${buildSystemPrompt(ctx)}\n\n${MENTIONED_RULE}` : buildSystemPrompt(ctx) },
       { role: "user", content: buildUserPrompt(input) },
     ],
   });

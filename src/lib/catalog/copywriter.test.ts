@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { auditCopy, buildCopyPrompt, type CopyInput } from "./copywriter";
+import { describe, expect, it, vi } from "vitest";
+import type OpenAI from "openai";
+import { auditCopy, buildCopyPrompt, generatePublicCopy, type CopyInput } from "./copywriter";
 
 const input: CopyInput = {
   name: "Polo Nike New York Voit 69",
@@ -19,6 +20,16 @@ const input: CopyInput = {
 describe("copywriter", () => {
   it("prompt carries every defect to the model", () => {
     expect(buildCopyPrompt(input)).toContain("agujero en manga (mínimo): huequito");
+  });
+
+  it("leaves the condition note empty when neither condition nor defects are known", async () => {
+    const content = JSON.stringify({ description: "Polo Nike.", condition_note: "En muy buen estado." });
+    const create = vi.fn().mockResolvedValue({ choices: [{ message: { content } }] });
+    const openai = { chat: { completions: { create } } } as unknown as OpenAI;
+
+    const copy = await generatePublicCopy(openai, { ...input, condition_score: null, defects: [] }, "m");
+    expect(copy.condition_note).toBeNull();
+    expect((await generatePublicCopy(openai, input, "m")).condition_note).toBe("En muy buen estado.");
   });
 
   it("flags alarmist words", () => {

@@ -3,7 +3,7 @@ import type { CatalogProduct, ExtractionContext } from "./extract";
 import {
   buildHistory,
   NEVER_PROMOTE_KEYS,
-  STABLE_ATTRIBUTE_KEYS,
+  PROMOTABLE_KEYS,
   type PublishedDraftRow,
 } from "./history";
 
@@ -46,14 +46,10 @@ describe("buildHistory promotions", () => {
 
     const byKey = new Map(history.promotions.map((p) => [p.key, p]));
     expect(history.promotions.map((p) => p.key).sort()).toEqual(
-      [...STABLE_ATTRIBUTE_KEYS].sort(),
+      [...PROMOTABLE_KEYS].sort(),
     );
 
     expect(byKey.get("subcategory_id")?.value).toBe(SHORT);
-    expect(byKey.get("gender")?.value).toBe("male");
-    expect(byKey.get("fit")?.value).toBe("regular");
-    expect(byKey.get("fits_like_min")?.value).toBe("M");
-    expect(byKey.get("fits_like_max")?.value).toBe("L");
     expect(byKey.get("tags")?.value).toEqual(["dri-fit", "academy"]);
     expect(byKey.get("metadata")?.value).toEqual({ technology: "Dri-FIT", team: "Academy FC" });
 
@@ -77,18 +73,39 @@ describe("buildHistory promotions", () => {
   it("does not promote an attribute when candidates disagree", () => {
     const a = polo({
       ref: "p:11111111-1111-4111-8111-111111111111",
-      variants: [{ ...polo({}).variants[0], fit: "slim", gender: "male" }],
+      variants: [{ ...polo({}).variants[0], metadata: { technology: "Dri-FIT", team: "Academy FC" } }],
     });
     const b = polo({
       ref: "p:33333333-3333-4333-8333-333333333333",
       name: "Polo Nike Dri-FIT Academy blanco",
-      variants: [{ ...polo({}).variants[0], fit: "regular", gender: "male" }],
+      subcategory_id: POLOS,
+      variants: [{ ...polo({}).variants[0], metadata: { technology: "Dri-FIT", team: "Otro FC" } }],
     });
     const history = buildHistory(ctx([a, b]), current, []);
 
+    expect(history.promotions.map((p) => p.key)).not.toContain("subcategory_id");
+    expect(history.promotions.find((p) => p.key === "metadata")?.value).toEqual({ technology: "Dri-FIT" });
+  });
+
+  it("never inherits what varies between physical pieces", () => {
+    const base = polo({});
+    const history = buildHistory(
+      ctx([polo({ variants: [{ ...base.variants[0], metadata: { technology: "Dri-FIT", material: "algodón" } }] })]),
+      current,
+      [],
+    );
+
     const keys = history.promotions.map((p) => p.key);
-    expect(keys).not.toContain("fit");
-    expect(history.promotions.find((p) => p.key === "gender")?.value).toBe("male");
+    for (const key of ["gender", "fit", "fits_like_min", "fits_like_max"]) expect(keys).not.toContain(key);
+    expect(history.promotions.find((p) => p.key === "metadata")?.value).toEqual({ technology: "Dri-FIT" });
+  });
+
+  it("learns nothing from unpublished drafts", () => {
+    const draft = polo({ ref: "dp:11111111-1111-4111-8111-111111111111" });
+    const history = buildHistory(ctx([draft]), current, []);
+
+    expect(history.promotions).toEqual([]);
+    expect(history.examples).toEqual([]);
   });
 
   it("never promotes price, size, condition or identity fields", () => {
@@ -97,7 +114,7 @@ describe("buildHistory promotions", () => {
     for (const banned of NEVER_PROMOTE_KEYS) {
       expect(history.promotions.map((p) => p.key)).not.toContain(banned);
     }
-    expect(history.promotions).toHaveLength(STABLE_ATTRIBUTE_KEYS.length);
+    expect(history.promotions).toHaveLength(PROMOTABLE_KEYS.length);
   });
 
   it("does not promote anything when the brand differs", () => {

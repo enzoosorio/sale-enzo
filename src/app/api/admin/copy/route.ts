@@ -26,16 +26,18 @@ export async function POST(req: Request) {
     : { data: null };
 
   try {
-    const copy = await generatePublicCopy(openai(), {
+    const input = {
       ...draft,
       condition_score: draft.condition_score === null ? null : Number(draft.condition_score),
       subcategory_name: sub?.name ?? null,
-    });
-    const issues = auditCopy(copy, { defects: draft.defects, condition_score: Number(draft.condition_score), fit: draft.fit });
+    };
+    const copy = await generatePublicCopy(openai(), input);
+    const issues = auditCopy(copy, input);
 
     await staging()
       .from("product_drafts")
-      .update({ description: copy.description, condition_note: copy.condition_note })
+      // No note to offer must not erase one the owner already has.
+      .update({ description: copy.description, ...(copy.condition_note ? { condition_note: copy.condition_note } : {}) })
       .eq("id", draft.id);
 
     return NextResponse.json({ ...copy, issues });

@@ -1,18 +1,19 @@
 import type { DraftRow } from "@/types/staging";
-import type { CatalogProduct, CatalogVariant, ExtractionContext } from "./extract";
+import type { CatalogProduct, ExtractionContext } from "./extract";
 import type { DraftFields } from "./schema";
 import { designSimilarity, PROMOTE_MIN_SIMILARITY } from "./similarity";
 
 /**
  * Learning from previously captured pieces: attributes that repeat across
- * similar products/drafts are promoted into new captures, and published drafts
- * where the owner corrected the AI become few-shot correction pairs.
+ * similar published products are promoted into new captures, and published
+ * drafts where the owner corrected the AI become few-shot correction pairs.
+ * Unpublished drafts teach nothing: nobody has vouched for them yet.
  *
  * Pure: no DB, no network. The caller (analyze-photos route) supplies the
  * extraction context and the published drafts with their ai_raw payloads.
  */
 
-/** Stable attributes: same design usually keeps them; the owner rarely retypes them. */
+/** Attributes compared between the AI's proposal and the owner's final value. */
 export const STABLE_ATTRIBUTE_KEYS = [
   "subcategory_id",
   "tags",
@@ -23,10 +24,15 @@ export const STABLE_ATTRIBUTE_KEYS = [
   "gender",
 ] as const satisfies readonly (keyof DraftFields)[];
 
+/**
+ * Attributes a new capture may inherit: only what the design itself fixes.
+ * Gender, fit and how it fits vary between physical pieces.
+ */
+export const PROMOTABLE_KEYS = ["subcategory_id", "tags", "metadata"] as const satisfies readonly (keyof DraftFields)[];
+
 /** Metadata keys that are design-stable and safe to inherit from similar pieces. */
 export const PROMOTED_METADATA_KEYS = [
   "technology",
-  "material",
   "team",
   "university",
   "league",
@@ -76,11 +82,11 @@ export type PublishedDraftRow = {
 } & Partial<DraftFields>;
 
 export interface HistoryExamples {
-  /** Up to 3 most similar products/drafts for few-shot prompting. */
+  /** Up to 3 most similar published products for few-shot prompting. */
   examples: CatalogProduct[];
   /** Up to 3 correction pairs from published drafts where ai_raw differed from final values. */
   corrections: CorrectionPair[];
-  /** Stable attributes promoted from similar products/drafts. */
+  /** Promotable attributes inherited from similar published products. */
   promotions: StableAttributePromotion[];
 }
 
@@ -155,19 +161,6 @@ const effectiveRaw = (ai_raw: unknown): Record<string, unknown> | null => {
   return null;
 };
 
-/** Variant-level attribute of a catalog product: promoted only when every variant agrees. */
-const variantAgree = <T>(
-  product: CatalogProduct,
-  pick: (v: CatalogVariant) => T | null | undefined,
-): T | null => {
-  const values = (product.variants ?? [])
-    .map(pick)
-    .filter((v): v is T => v !== null && v !== undefined && !isEmptyAttr(v));
-  if (values.length === 0) return null;
-  const first = values[0];
-  return values.every((v) => deepEqual(v, first)) ? first : null;
-};
-
 /** Metadata subset of a candidate: per key, kept only when its variants agree. */
 const candidateMetadata = (product: CatalogProduct): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -189,27 +182,16 @@ function buildPromotions(candidates: CatalogProduct[]): StableAttributePromotion
   const promotions: StableAttributePromotion[] = [];
   if (candidates.length === 0) return promotions;
 
-  const push = (key: string, value: unknown, contributors: number, evidence: string) => {
+  const push = (key: (typeof PROMOTABLE_KEYS)[number], value: unknown, contributors: number, evidence: string) => {
     if (isEmptyAttr(value)) return;
     promotions.push({ key, value, confidence: contributors > 1 ? 0.9 : 0.85, evidence });
   };
 
-  /** Scalar attribute: promoted only if all candidates that have it agree. */
-  const agreeOn = <T>(key: string, extract: (p: CatalogProduct) => T | null | undefined) => {
-    const collected = candidates
-      .map((c) => ({ value: extract(c), name: c.name }))
-      .filter((e): e is { value: T; name: string } => !isEmptyAttr(e.value));
-    if (collected.length === 0) return;
-    const first = collected[0].value;
-    if (!collected.every((e) => deepEqual(e.value, first))) return; // disagreement: don't promote
-    push(key, first, collected.length, `igual a ${collected[0].name}`);
-  };
-
-  agreeOn("subcategory_id", (p) => p.subcategory_id);
-  agreeOn("fit", (p) => variantAgree(p, (v) => v.fit));
-  agreeOn("fits_like_min", (p) => variantAgree(p, (v) => v.fits_like_min));
-  agreeOn("fits_like_max", (p) => variantAgree(p, (v) => v.fits_like_max));
-  agreeOn("gender", (p) => variantAgree(p, (v) => v.gender));
+  // subcategory: promoted only if all candidates that have it agree.
+  const categorized = candidates.filter((c) => !!c.subcategory_id);
+  if (new Set(categorized.map((c) => c.subcategory_id)).size === 1) {
+    push("subcategory_id", categorized[0].subcategory_id, categorized.length, `igual a ${categorized[0].name}`);
+  }
 
   // tags: deduplicated union across all variants of the similar candidates.
   const tagContributors = candidates.filter((c) =>
@@ -293,6 +275,7 @@ export function buildHistory(
   const currentBrand = currentDraft.brand?.trim() || null;
 
   const scored = ctx.catalog
+    .filter((candidate) => candidate.ref.startsWith("p:"))
     .map((candidate) => {
       const brandMatches =
         !currentBrand || !candidate.brand || currentBrand.toLowerCase() === candidate.brand.toLowerCase();

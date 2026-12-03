@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
 import { openai } from "@/lib/openai";
+import { mergeVoiceFields } from "@/lib/catalog/aiGuards";
 import { extractDraft, narrowCatalog } from "@/lib/catalog/extract";
 import { loadExtractionContext } from "@/lib/catalog/catalogContext";
-import { legacyConfidenceKey, LEGACY_UNCERTAIN_BELOW } from "@/lib/catalog/confidence";
 import { computeMissingFields, EMPTY_DRAFT_FIELDS, type DraftFields } from "@/lib/catalog/schema";
 import { getDraft, staging } from "@/lib/staging/db";
 import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
@@ -23,8 +23,8 @@ const EXTRACTABLE: (keyof DraftFields)[] = Object.keys(EMPTY_DRAFT_FIELDS).filte
 
 /**
  * Transcript + current draft → merged draft.
- * Nulls from the model never erase values the owner already has: the model
- * only adds or corrects what the new utterance actually mentions.
+ * Nulls from the model never erase values the owner already has, and what the
+ * owner decided only changes when the utterance asks for it (`mergeVoiceFields`).
  */
 export async function POST(req: Request) {
   if (!(await getAdminUserId())) {
@@ -49,47 +49,36 @@ export async function POST(req: Request) {
       { utterance: transcript, source: "voice", current },
     );
 
-    const patch: Partial<DraftFields> = {};
-    for (const key of EXTRACTABLE) {
-      const value = result.fields[key];
-      const empty = value === null || value === undefined || (Array.isArray(value) && value.length === 0) ||
-        (typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0);
-      if (!empty) (patch as Record<string, unknown>)[key] = value;
-    }
-    // Segmentation is always the model's latest call (it saw the whole state)
-    Object.assign(patch, {
-      match_kind: result.fields.match_kind,
-      target_product_id: result.fields.target_product_id ?? null,
-      target_variant_id: result.fields.target_variant_id ?? null,
-      target_draft_id: result.fields.target_draft_id ?? null,
-      match_reason: result.fields.match_reason,
-    });
-
-    const merged = { ...EMPTY_DRAFT_FIELDS, ...current, ...patch } as DraftFields;
-    const transcriptLog = [draft.transcript, transcript].filter(Boolean).join("\n---\n");
     // What the owner dictated with decent confidence becomes user-sourced so
     // vision never overwrites it. Doubtful values stay unmarked: the wizard keeps
     // flagging them "Revisar" (confidence < 0.6) until the owner edits or confirms.
-    const fieldSource = { ...(draft.field_source ?? {}) };
-    for (const k of Object.keys(patch)) {
-      if ((result.confidence[legacyConfidenceKey(k)] ?? 1) >= LEGACY_UNCERTAIN_BELOW) fieldSource[k] = "user";
-      else delete fieldSource[k]; // a doubtful dictation replaces any earlier AI provenance
-    }
+    const applied = mergeVoiceFields({
+      current,
+      fields: result.fields,
+      confidence: result.confidence,
+      fieldSource: draft.field_source ?? {},
+      mentioned: result.raw.mentioned ?? [],
+    });
+    const warnings = [...result.warnings, ...applied.warnings];
+
+    // Missing fields look at the whole draft, including what dictation can't touch (color).
+    const merged = { ...EMPTY_DRAFT_FIELDS, ...draft, ...applied.patch } as DraftFields;
+    const transcriptLog = [draft.transcript, transcript].filter(Boolean).join("\n---\n");
 
     const { error } = await staging()
       .from("product_drafts")
       .update({
-        ...patch,
+        ...applied.patch,
         transcript: transcriptLog,
-        ai_raw: { raw: result.raw, warnings: result.warnings },
-        field_confidence: { ...draft.field_confidence, ...result.confidence },
-        field_source: fieldSource,
+        ai_raw: { raw: result.raw, warnings },
+        field_confidence: { ...draft.field_confidence, ...applied.confidence },
+        field_source: applied.fieldSource,
         missing_fields: computeMissingFields(merged),
       })
       .eq("id", draftId);
     if (error) throw new Error(error.message);
 
-    return NextResponse.json({ draft: await getDraft(draftId), warnings: result.warnings });
+    return NextResponse.json({ draft: await getDraft(draftId), warnings });
   } catch (e) {
     console.error("extract failed", e);
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
