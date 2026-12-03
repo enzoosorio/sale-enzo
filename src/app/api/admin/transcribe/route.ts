@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
 import { openai, STT_VOCABULARY } from "@/lib/openai";
+import { languageHint, transcribeModel } from "@/lib/openaiModels";
 import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
 
 export const runtime = "nodejs";
@@ -17,7 +18,8 @@ async function vocabularyPrompt(): Promise<string> {
     ...(brands.data ?? []).map((b) => b.name as string),
     ...STT_VOCABULARY,
     ...(products.data ?? []).map((p) => p.name as string),
-  ];
+    // gpt-transcribe rejects the whole request over these characters.
+  ].map((t) => t.replace(/[<>\r\n]+/g, " "));
   return `Polos deportivos de segunda mano. Términos: ${[...new Set(terms)].join(", ")}.`;
 }
 
@@ -36,10 +38,11 @@ export async function POST(req: Request) {
   }
 
   try {
+    const model = transcribeModel();
     const transcription = await openai().audio.transcriptions.create({
       file: audio,
-      model: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-4o-transcribe",
-      language: "es",
+      model,
+      ...languageHint(model, "es"),
       prompt: await vocabularyPrompt(),
     });
     return NextResponse.json({ text: transcription.text });

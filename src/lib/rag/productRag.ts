@@ -13,6 +13,7 @@
  */
 
 import { openai } from "@/lib/openai";
+import { chatModel, chatSampling } from "@/lib/openaiModels";
 import { supabaseAdmin } from '@/utils/supabase/supabase-admin';
 
 import { buildDeterministicRagContent, buildSearchText, type ProductItemData } from "./ragContent";
@@ -39,10 +40,11 @@ export async function enhanceDescriptionWithLLM(
   }
   
   try {
+    const model = chatModel();
     const response = await openai().chat.completions.create({
-      model: process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini',
-      temperature: 0.3, 
-      max_tokens: 300,
+      model,
+      ...chatSampling(model, 0.3, "none"),
+      max_completion_tokens: 300,
       messages: [
         {
           role: 'system',

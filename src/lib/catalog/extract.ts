@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { z } from "zod";
+import { chatModel, chatSampling } from "../openaiModels";
 import {
   DEFECT_SEVERITIES,
   DEFECT_TYPES,
@@ -497,12 +498,12 @@ export async function extractDraft(
   openai: OpenAI,
   ctx: ExtractionContext,
   input: ExtractionInput,
-  model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
+  model = chatModel(),
 ): Promise<ExtractionResult> {
   const voice = input.source === "voice";
   const response = await openai.chat.completions.create({
     model,
-    temperature: 0,
+    ...chatSampling(model, 0, "low"),
     response_format: { type: "json_schema", json_schema: voice ? buildVoiceResponseSchema(ctx) : buildResponseSchema(ctx) },
     messages: [
       { role: "system", content: voice ? `${buildSystemPrompt(ctx)}\n\n${MENTIONED_RULE}` : buildSystemPrompt(ctx) },

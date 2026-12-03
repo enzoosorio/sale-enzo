@@ -1,6 +1,7 @@
 "use server";
 
 import { openai } from "@/lib/openai";
+import { chatModel, chatSampling } from "@/lib/openaiModels";
 
 
 
@@ -48,10 +49,12 @@ export async function enhanceDescription(
   try {
     // Step 1: Enhance description in original language
     console.log("🚀 Enhancing description...");
+    const model = chatModel();
     const enhancedResponse = await openai().chat.completions.create({
-      model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
-      temperature: 0.3,
-      max_tokens: 300,
+      model,
+      // "none": reasoning tokens would eat into these small output caps.
+      ...chatSampling(model, 0.3, "none"),
+      max_completion_tokens: 300,
       messages: [
         {
           role: "system",
@@ -89,9 +92,9 @@ Your goal is to make the description MORE searchable for RAG architecture implem
     // Step 2: Generate SHORT English semantic version for multilingual retrieval
     console.log("🌐 Generating English semantic version...");
     const translationResponse = await openai().chat.completions.create({
-      model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
-      temperature: 0.2,
-      max_tokens: 100,
+      model,
+      ...chatSampling(model, 0.2, "none"),
+      max_completion_tokens: 100,
       messages: [
         {
           role: "system",

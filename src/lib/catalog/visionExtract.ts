@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { z } from "zod";
+import { chatSampling, visionModel } from "../openaiModels";
 import { guardVisionFields } from "./aiGuards";
 import {
   buildResponseSchema,
@@ -289,11 +290,11 @@ export async function extractFromPhotos(
   openai: OpenAI,
   ctx: ExtractionContext,
   input: VisionExtractionInput,
-  model = process.env.OPENAI_VISION_MODEL || "gpt-4o-mini",
+  model = visionModel(),
 ): Promise<ExtractionResult & { evidence: Record<string, string> }> {
   const response = await openai.chat.completions.create({
     model,
-    temperature: 0,
+    ...chatSampling(model, 0, "low"),
     response_format: { type: "json_schema", json_schema: buildVisionResponseSchema(ctx) },
     messages: [
       {

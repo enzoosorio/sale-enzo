@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { z } from "zod";
+import { responseReasoning, webModel } from "../openaiModels";
 
 /**
  * "Does a product with this name exist?" via OpenAI's web_search tool.
@@ -115,10 +116,38 @@ export function collectSources(response: Pick<OpenAI.Responses.Response, "output
   return [...seen.values()].slice(0, max);
 }
 
+/** A markdown link; the URL may carry one level of parentheses. */
+const LINK = String.raw`\[([^\]]*)\]\(https?://(?:[^\s()]|\([^\s()]*\))+\)`;
+const CITATION_GROUP = new RegExp(String.raw`\s*\((?:${LINK}[,;]?\s*)+\)`, "g");
+const INLINE_LINK = new RegExp(LINK, "g");
+
+/**
+ * The model may write citations inside the JSON strings themselves. "Aplicar"
+ * copies those values into the draft, so the links come out; sources keep them.
+ */
+export function stripCitations(text: string | null): string | null {
+  return text?.replace(CITATION_GROUP, "").replace(INLINE_LINK, "$1").trim() || null;
+}
+
+function withoutCitations(raw: z.infer<typeof RawSchema>): z.infer<typeof RawSchema> {
+  const { material, technology, fit, release_year } = raw.specs;
+  return {
+    ...raw,
+    canonical_name: stripCitations(raw.canonical_name),
+    summary: stripCitations(raw.summary) ?? "",
+    specs: {
+      material: stripCitations(material),
+      technology: stripCitations(technology),
+      fit: stripCitations(fit),
+      release_year: stripCitations(release_year),
+    },
+  };
+}
+
 export async function verifyTitle(
   openai: OpenAI,
   input: VerifyTitleInput,
-  model = process.env.OPENAI_WEB_MODEL || process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
+  model = webModel(),
 ): Promise<VerifyTitleResult> {
   const key = cacheKey(input);
   const hit = cache.get(key);
@@ -126,13 +155,14 @@ export async function verifyTitle(
 
   const response = await openai.responses.create({
     model,
+    ...responseReasoning(model, "low"),
     input: buildVerifyPrompt(input),
     tools: [{ type: "web_search", search_context_size: "low" }],
     text: { format: { type: "json_schema", name: "title_verification", strict: true, schema: VERIFY_JSON_SCHEMA } },
   });
 
   if (!response.output_text) throw new Error("Verification returned no content");
-  const raw = RawSchema.parse(JSON.parse(response.output_text));
+  const raw = withoutCitations(RawSchema.parse(JSON.parse(response.output_text)));
   const sources = collectSources(response);
 
   // No citations means nothing to back a match: don't present it as verified.

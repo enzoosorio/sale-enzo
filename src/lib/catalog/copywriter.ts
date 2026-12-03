@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { z } from "zod";
+import { chatModel, chatSampling } from "../openaiModels";
 import type { Defect, DraftFields } from "./schema";
 
 /**
@@ -111,11 +112,11 @@ export function buildCopyPrompt(input: CopyInput): string {
 export async function generatePublicCopy(
   openai: OpenAI,
   input: CopyInput,
-  model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
+  model = chatModel(),
 ): Promise<PublicCopy> {
   const response = await openai.chat.completions.create({
     model,
-    temperature: 0.4,
+    ...chatSampling(model, 0.4, "low"),
     response_format: RESPONSE_FORMAT,
     messages: [
       { role: "system", content: SYSTEM },

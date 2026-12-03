@@ -62,6 +62,24 @@ describe("verifyTitle", () => {
     );
   });
 
+  it("keeps inline citation links out of the values the owner can apply", async () => {
+    // Shapes taken from a real gpt-6-luna answer.
+    const text = payload({
+      summary: "Modelo de running confirmado. ([nordstrom.com](https://www.nordstrom.com/s/x?utm_source=openai))",
+      specs: {
+        material: "Malla (upper). ([champssports.com](https://www.champssports.com/p/~/V1.html?utm_source=openai))",
+        technology: "Nike React según [Nike](https://nike.com/a_(b))",
+        fit: null,
+        release_year: "2023 ([a.com](https://a.com/x), [b.com](https://b.com/y))",
+      },
+    });
+    const { client } = clientReturning(response(text, [{ url: "https://www.nordstrom.com/s/x", title: "Nordstrom" }]));
+    const res = await verifyTitle(client, { name: "Nike Air Zoom Pegasus 40", brand: "Nike" });
+    expect(res.summary).toBe("Modelo de running confirmado.");
+    expect(res.specs).toEqual({ material: "Malla (upper).", technology: "Nike React según Nike", fit: null, release_year: "2023" });
+    expect(res.sources).toHaveLength(1);
+  });
+
   it("reports a generic title as not matched", async () => {
     const { client } = clientReturning(
       response(payload({ matched: false, canonical_name: null, confidence: 0.2, summary: "Nombre genérico." })),
