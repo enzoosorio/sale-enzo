@@ -3,7 +3,8 @@
  *
  * Turbopack (next build) copies `new Worker(new URL("./x.ts", import.meta.url))`
  * targets as raw assets instead of bundling them, so the worker is built here
- * with esbuild and served as a static module. Runs on predev/prebuild.
+ * with esbuild and served as a static module. Chained explicitly in the `dev` and `build`
+ * scripts: .npmrc sets ignore-scripts=true, so npm never runs pre/post hooks.
  */
 import { build } from "esbuild";
 import { cp, mkdir, rm } from "node:fs/promises";
