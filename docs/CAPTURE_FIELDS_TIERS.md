@@ -250,7 +250,7 @@ Tiempo del dueño para completar y publicar: estimado 1–2 min por prenda (prec
 
 ### Fase 1 — Tres niveles y publicación reducida
 
-**Estado: implementada (2026-12-03), sin commit. Sin migración.** Donde esta sección difiera de las secciones 5, 6 y 9, manda esta.
+**Estado: implementada (2026-12-03). Sin migración.** Donde esta sección difiera de las secciones 5, 6 y 9, manda esta.
 
 Decisiones del dueño:
 
