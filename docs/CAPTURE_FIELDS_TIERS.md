@@ -230,7 +230,7 @@ Tiempo del dueño para completar y publicar: estimado 1–2 min por prenda (prec
 
 ### Fase 0 — Que no invente (hacer primero)
 
-**Estado: implementada (2026-12-03), sin commit. Sin migración.** Las secciones 3 (punto 1) y 4 describen el comportamiento anterior. Verificado con 306 pruebas, `typecheck` y `eslint` de lo tocado; **no** probado con fotos ni dictados reales.
+**Estado: implementada (2026-12-03), commit `f47eb07`. Sin migración.** Las secciones 3 (punto 1) y 4 describen el comportamiento anterior. Verificado con 306 pruebas, `typecheck` y `eslint` de lo tocado; **no** probado con fotos ni dictados reales.
 
 - Visión: no escribe precio, precio antes, notas de precio ni estado. Talla solo con foto de etiqueta y texto leído que coincida. Talla, marca, fit, género, calce y "también unisex" bajo 0,80 quedan vacíos con un aviso.
 - Herencia: solo de productos publicados; solo subcategoría, tags y metadata (sin material). `catalogContext.ts` no cambió: el filtro está en `history.ts`.
@@ -250,17 +250,30 @@ Tiempo del dueño para completar y publicar: estimado 1–2 min por prenda (prec
 
 ### Fase 1 — Tres niveles y publicación reducida
 
+**Estado: implementada (2026-12-03), sin commit. Sin migración.** Donde esta sección difiera de las secciones 5, 6 y 9, manda esta.
+
+Decisiones del dueño:
+
+- Subir no exige datos: la prenda queda en revisión (staging), oculta al público.
+- Bloquean publicar: tipo de producto, nombre, marca, categoría y subcategoría, talla, color, estado, precio y 2 fotos.
+- No bloquean: género (vacío se publica como **Unisex**, sin escribirlo en el borrador), fit, detalles y nota de estado.
+- Sin tallas fuera de XS–XXXL; no existe "publicar sin talla".
+- Los embeddings se generan solo al publicar (ya era así).
+
+Qué cambió:
+
 | Archivo | Cambio |
 |---|---|
-| Migración `..._draft_capture_tiers.sql` | En `staging.product_drafts`: `unknown_fields text[] not null default '{}'`, `has_damage boolean`, `created_by uuid`, `submitted_at timestamptz`. Sin cambios en `public`. |
-| `src/types/staging.ts`, `src/lib/catalog/schema.ts` | Listas por nivel; `computeMissingFields` considera `unknown_fields`, `condition_note` con daño y sugeridos sin confirmar |
-| `src/lib/capture/wizardSteps.ts`, `blankDraft.ts` y sus tests | Reflejar los niveles |
-| `src/actions/admin/publish.ts` | Revalidar con la regla nueva; nunca derivar `condition` de un estado nulo; mensaje claro si falta color |
-| Los dos routes de IA y `staging.ts` | Usar la misma regla al guardar `missing_fields` |
-| `scripts/recompute-missing-fields.ts` (nuevo) | Recalcular borradores abiertos una vez |
-| `src/lib/copy/labels.ts`, `ProductCard.tsx`, `ProductDetailView.tsx` | "Talla no indicada" |
-| `ProductStep`, `VariantStep`, `PriceStep`, `ReviewStep` | Demandatorios arriba, opcionales plegados, botón "Talla no visible" |
-| `src/lib/catalog/provisionalName.ts` (nuevo), `DraftCard.tsx` | Nombre provisional calculado |
+| `src/lib/catalog/schema.ts` | Nueva lista obligatoria; `computePendingFields`; `DEFAULT_GENDER`; los requisitos retirados se filtran al leer borradores antiguos |
+| `src/lib/catalog/confidence.ts` | `unconfirmedFields`: un dato obligatorio sugerido por la IA bajo 0,80 bloquea hasta confirmarlo |
+| `src/actions/admin/publish.ts`, `src/lib/staging/draftToPreview.ts` | Revalidar con la regla nueva; género Unisex por defecto al publicar y en la vista previa |
+| `src/actions/admin/staging.ts`, `src/lib/staging/db.ts` | La lista entrega sugeridos sin confirmar y nombre sugerido |
+| `ReviewStep`, `CaptureWizard`, `VariantStep` | Sección para confirmar sugerencias y lista de pendientes que no bloquean |
+| `src/lib/catalog/provisionalName.ts` (nuevo), `ProductStep`, `DraftCard` | Nombre genérico ("Polo Nike azul") sin costo de IA; se guarda solo si el dueño lo acepta |
+| `admin/staging/page.tsx`, `DraftCard.tsx` | "Publicar listos" excluye lo que falta confirmar |
+| `src/lib/catalog/history.ts` | Un valor vacío ya no cuenta como corrección |
+
+No se hizo (frente a la propuesta original): la migración, "Talla no indicada" y el script de recálculo no hacen falta con estas reglas; `has_damage`, `created_by` y `submitted_at` pasan a la Fase 2. Editar un producto ya publicado sigue sin regenerar su embedding.
 
 ### Fase 2 — Pantalla y rol del fotógrafo
 
@@ -278,7 +291,7 @@ Tiempo del dueño para completar y publicar: estimado 1–2 min por prenda (prec
 
 ### Verificación mínima
 
-- Tests: enviar con solo 2 fotos; publicar sin marca, fit ni metadata; publicar con talla marcada desconocida; no publicar sin precio, estado o subcategoría; la visión no escribe precio; talla sin etiqueta queda nula.
+- Tests: enviar con solo 2 fotos; publicar sin género, fit ni metadata; no publicar sin marca, talla, precio, estado o subcategoría; la visión no escribe precio; talla sin etiqueta queda nula.
 - Manual en el teléfono del fotógrafo: 5 prendas seguidas, con red móvil, midiendo tiempo activo y de proceso.
 - Con un usuario `capturer`: confirmar que no puede publicar, ver pedidos ni tocar borradores ajenos.
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   computeMissingFields,
+  computePendingFields,
+  withoutRetiredRequirements,
   conditionLabel,
   ConditionScoreSchema,
   DraftFieldsSchema,
@@ -36,8 +38,23 @@ describe("DraftFieldsSchema", () => {
 });
 
 describe("computeMissingFields", () => {
-  it("lists all required fields plus metadata on an empty draft", () => {
-    expect(computeMissingFields(EMPTY_DRAFT_FIELDS)).toEqual([...REQUIRED_FIELDS, "metadata"]);
+  it("lists exactly the required fields on an empty draft", () => {
+    expect(computeMissingFields(EMPTY_DRAFT_FIELDS)).toEqual([...REQUIRED_FIELDS]);
+  });
+
+  it("blocks on brand and size, but not on gender, fit or details", () => {
+    expect(REQUIRED_FIELDS).toEqual(expect.arrayContaining(["brand", "size"]));
+    for (const key of ["gender", "fit", "metadata"]) expect(computeMissingFields(EMPTY_DRAFT_FIELDS)).not.toContain(key);
+  });
+
+  it("asks for the optional gaps without blocking, the note only when there are defects", () => {
+    expect(computePendingFields(EMPTY_DRAFT_FIELDS)).toEqual(["gender", "fit", "metadata"]);
+    const stain = { type: "stain" as const, zone: "pecho", severity: "mild" as const, note: null };
+    expect(computePendingFields({ ...EMPTY_DRAFT_FIELDS, defects: [stain] })).toContain("condition_note");
+  });
+
+  it("cleans retired requirements out of lists saved earlier", () => {
+    expect(withoutRetiredRequirements(["brand", "gender", "fit", "metadata", "price"])).toEqual(["brand", "price"]);
   });
 
   it("requires a target for variant/item matches", () => {

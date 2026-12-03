@@ -17,7 +17,7 @@ export type StepKey = (typeof WIZARD_STEPS)[number]["key"];
 export const STEP_FIELDS: Record<Exclude<StepKey, "review">, readonly string[]> = {
   photos: ["main_color_hex"],
   product: ["name", "brand", "category_id", "subcategory_id", "match_kind", "target_product_id", "target_variant_id"],
-  variant: ["size", "gender", "fit", "metadata"],
+  variant: ["size"],
   price: ["condition_score", "price"],
 };
 
@@ -33,6 +33,7 @@ export const FIELD_LABEL: Record<string, string> = {
   gender: "Género",
   fit: "Fit",
   metadata: "Algún detalle (equipo, tecnología…)",
+  condition_note: "Nota de estado",
   main_color_hex: "Color (se toma de la foto frontal)",
   condition_score: "Estado",
   price: "Precio",
@@ -43,12 +44,24 @@ export const FIELD_LABEL: Record<string, string> = {
   photos: "Al menos 2 fotos procesadas",
 };
 
+const labelList = (keys: readonly string[]) => [...new Set(keys.map((k) => FIELD_LABEL[k] ?? k))];
+
+/** "Marca, Talla": for messages that name fields. */
+export const fieldLabels = (keys: readonly string[]) => labelList(keys).join(", ");
+
+/** Which step can fix a field. Fields that never block (gender, fit, details, note) are listed here too. */
+export function stepOfField(key: string): Exclude<StepKey, "review"> | undefined {
+  if (key === "gender" || key === "fit" || key === "metadata") return "variant";
+  if (key === "condition_note") return "price";
+  return (Object.keys(STEP_FIELDS) as (keyof typeof STEP_FIELDS)[]).find((s) => STEP_FIELDS[s].includes(key));
+}
+
 /** Human labels of what a step still needs, without duplicates. */
 export function stepMissing(step: StepKey, missingFields: readonly string[], doneImages: number): string[] {
   if (step === "review") return [];
   const keys = missingFields.filter((f) => STEP_FIELDS[step].includes(f));
   if (step === "photos" && doneImages < MIN_DONE_IMAGES) keys.unshift("photos");
-  return [...new Set(keys.map((k) => FIELD_LABEL[k] ?? k))];
+  return labelList(keys);
 }
 
 export type StepStatus = "ok" | "pending";

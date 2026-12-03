@@ -1,4 +1,5 @@
 import "server-only";
+import { withoutRetiredRequirements } from "@/lib/catalog/schema";
 import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
 import type { DraftImageRow, DraftRow, DraftWithImages } from "@/types/staging";
 
@@ -16,7 +17,8 @@ export async function getDraft(id: string): Promise<DraftWithImages | null> {
     .order("position", { referencedTable: "draft_images", ascending: true })
     .maybeSingle();
   if (error) throw new Error(`getDraft: ${error.message}`);
-  return data as DraftWithImages | null;
+  const draft = data as DraftWithImages | null;
+  return draft && { ...draft, missing_fields: withoutRetiredRequirements(draft.missing_fields) };
 }
 
 export async function getDraftImages(draftId: string): Promise<DraftImageRow[]> {

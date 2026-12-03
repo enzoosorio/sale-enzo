@@ -3,6 +3,7 @@
 import { use, useMemo } from "react";
 import { Section, SelectField } from "@/components/admin/staging/fields";
 import { aiFieldProps } from "@/lib/capture/aiField";
+import { provisionalName } from "@/lib/catalog/provisionalName";
 import type { MatchKind } from "@/lib/catalog/schema";
 import { Disclosure, TextField } from "../controls";
 import { TitleVerifier } from "../TitleVerifier";
@@ -21,6 +22,15 @@ export function ProductStep({ draft, locked, tone, save, set, context }: StepPro
     () => taxonomy.flatMap((c) => c.children.map((s) => ({ ...s, parentId: c.id, parentName: c.name }))),
     [taxonomy],
   );
+
+  // Offered while unnamed; composed locally, so it costs no model call.
+  const suggestedName = draft.name
+    ? null
+    : provisionalName({
+        subcategoryName: subcategories.find((s) => s.id === draft.subcategory_id)?.name,
+        brand: draft.brand,
+        colorHex: draft.main_color_hex,
+      });
 
   const productOptions = catalog.map((p) => ({
     value: p.ref,
@@ -70,6 +80,15 @@ export function ProductStep({ draft, locked, tone, save, set, context }: StepPro
             disabled={locked}
             {...aiFieldProps(draft, "name", set)}
           />
+          {suggestedName && !locked && (
+            <button
+              type="button"
+              onClick={() => set("name", suggestedName)}
+              className="-mt-3 block min-h-10 text-left text-sm text-gray-600 hover:text-gray-900"
+            >
+              Usar <span className="font-medium underline">{suggestedName}</span> como nombre
+            </button>
+          )}
           <TitleVerifier draft={draft} locked={locked} set={set} />
           <TextField
             label="Marca"

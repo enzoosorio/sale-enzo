@@ -13,6 +13,8 @@
  * - `confidence < 0.45` (or missing)     → dropped  (not applied)
  */
 
+import { REQUIRED_FIELDS, type RequiredField } from "./schema";
+
 export const CONFIDENCE = { autofill: 0.8, suggest: 0.45 } as const;
 
 /** Voice-dictated values under this confidence stay flagged "Revisar". */
@@ -47,6 +49,23 @@ export interface ApplyAiFieldsResult<T> {
  */
 export const legacyConfidenceKey = (key: string): string =>
   key === "condition_score" ? key : key.replace(/_id$/, "");
+
+/**
+ * Required fields still holding an unsure AI suggestion ("Sugerido"): nobody has
+ * vouched for them, so they hold publishing until the owner confirms or edits.
+ */
+export function unconfirmedFields(draft: {
+  field_source: Record<string, FieldSource> | null;
+  field_confidence: Record<string, number> | null;
+}): RequiredField[] {
+  return REQUIRED_FIELDS.filter(
+    // category_id is confirmed together with subcategory_id: one picker.
+    (key) =>
+      key !== "category_id" &&
+      draft.field_source?.[key] === "ai" &&
+      (draft.field_confidence?.[key] ?? 0) < CONFIDENCE.autofill,
+  );
+}
 
 /** Same emptiness rule as the voice extraction route: null/undefined/empty array/empty object. */
 const isEmpty = (value: unknown): boolean =>

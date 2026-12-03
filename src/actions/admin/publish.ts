@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
-import { computeMissingFields, conditionLabel, EMPTY_DRAFT_FIELDS, MIN_DONE_IMAGES, type DraftFields } from "@/lib/catalog/schema";
+import { fieldLabels } from "@/lib/capture/wizardSteps";
+import { unconfirmedFields } from "@/lib/catalog/confidence";
+import { computeMissingFields, conditionLabel, DEFAULT_GENDER, EMPTY_DRAFT_FIELDS, MIN_DONE_IMAGES, type DraftFields } from "@/lib/catalog/schema";
 import { generateRagForProduct, linkVariantTags, resolveTagIds, slugify } from "@/lib/catalog/productWrites";
 import { publicUrl } from "@/lib/r2";
 import { getDraft, staging } from "@/lib/staging/db";
@@ -32,6 +34,8 @@ export async function validateForPublish(draft: DraftWithImages): Promise<{ miss
   const blockers: string[] = [];
   const done = orderedDoneImages(draft.images).length;
   if (done < MIN_DONE_IMAGES) blockers.push(`Se necesitan al menos ${MIN_DONE_IMAGES} fotos procesadas (hay ${done})`);
+  const unsure = unconfirmedFields(draft);
+  if (unsure.length) blockers.push(`Confirma lo sugerido por la IA: ${fieldLabels(unsure)}`);
   if (draft.status === "published") blockers.push("Ya está publicado");
   if (draft.status === "discarded") blockers.push("Está descartado");
   return { missing, blockers };
@@ -51,9 +55,11 @@ export async function publishDraft(draftId: string): Promise<PublishResult> {
 
   const { missing, blockers } = await validateForPublish(draft);
   if (missing.length || blockers.length) {
-    return { success: false, error: [...blockers, missing.length ? `Faltan: ${missing.join(", ")}` : ""].filter(Boolean).join(". "), missing };
+    return { success: false, error: [...blockers, missing.length ? `Faltan: ${fieldLabels(missing)}` : ""].filter(Boolean).join(". "), missing };
   }
   const f = toFields(draft);
+  // Nobody set a gender: publish it as unisex. The draft keeps the field empty.
+  if (!f.gender) Object.assign(f, { gender: DEFAULT_GENDER, also_unisex: false });
 
   // Resolve the attachment point (sibling drafts must be published first)
   let productId = f.target_product_id;

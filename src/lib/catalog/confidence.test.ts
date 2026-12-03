@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { applyAiFields, legacyConfidenceKey } from "./confidence";
+import { applyAiFields, legacyConfidenceKey, unconfirmedFields } from "./confidence";
+
+describe("unconfirmedFields", () => {
+  it("holds only unsure AI values on required fields", () => {
+    expect(
+      unconfirmedFields({
+        field_source: { name: "ai", brand: "ai", subcategory_id: "ai", category_id: "ai", fit: "ai", price: "user" },
+        field_confidence: { name: 0.6, brand: 0.95, subcategory_id: 0.7, category_id: 0.7, fit: 0.5, price: 0.2 },
+      }),
+    ).toEqual(["name", "subcategory_id"]);
+  });
+
+  it("is empty for a draft without provenance", () => {
+    expect(unconfirmedFields({ field_source: null, field_confidence: null })).toEqual([]);
+  });
+});
 
 /** Optional so each test can pass only the fields it cares about. */
 type TestFields = {

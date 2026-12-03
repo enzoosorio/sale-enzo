@@ -6,7 +6,7 @@ const mapped = Object.values(STEP_FIELDS).flat();
 
 describe("STEP_FIELDS", () => {
   it("covers every field computeMissingFields can report, once", () => {
-    const reportable = new Set<string>([...REQUIRED_FIELDS, "target_product_id", "target_variant_id", "metadata"]);
+    const reportable = new Set<string>([...REQUIRED_FIELDS, "target_product_id", "target_variant_id"]);
     for (const f of reportable) expect(mapped.filter((m) => m === f), f).toHaveLength(1);
     // and nothing outside what the draft can actually report
     const all = computeMissingFields({ ...EMPTY_DRAFT_FIELDS, match_kind: "new_item" });

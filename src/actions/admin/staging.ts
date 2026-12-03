@@ -9,13 +9,17 @@ import {
   DraftStatusSchema,
   EMPTY_DRAFT_FIELDS,
   ShotRoleSchema,
+  withoutRetiredRequirements,
   type DraftFields,
   type ShotRole,
 } from "@/lib/catalog/schema";
+import { unconfirmedFields } from "@/lib/catalog/confidence";
+import { provisionalName } from "@/lib/catalog/provisionalName";
 import { isSingleSlot, roleRank } from "@/lib/capture/photoSlots";
 import { shippedKeys } from "@/lib/staging/draftToPreview";
 import { getDraft, staging } from "@/lib/staging/db";
 import { deleteObjects } from "@/lib/r2";
+import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
 import type { DraftImageRow, DraftRow, DraftSource, DraftWithImages } from "@/types/staging";
 
 type Result<T = undefined> = { success: true; data: T } | { success: false; error: string };
@@ -427,6 +431,18 @@ export interface DraftListItem {
   done_images: number;
   /** Nothing captured yet: no photos and no basic fields */
   is_empty: boolean;
+  /** Required fields with an AI suggestion nobody has confirmed */
+  unconfirmed: string[];
+  /** Shown while the draft has no name; never stored */
+  suggested_name: string | null;
+}
+
+/** Category names live in `public`: no join from the staging schema. A failed lookup only costs the suggestion. */
+async function categoryNames(ids: (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+  if (!wanted.length) return new Map();
+  const { data } = await supabaseAdmin.from("product_categories").select("id, name").in("id", wanted);
+  return new Map((data ?? []).map((c) => [c.id as string, c.name as string]));
 }
 
 export async function listDrafts(filters: { status?: string; subcategory?: string } = {}): Promise<
@@ -437,7 +453,7 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   let query = staging()
     .from("product_drafts")
     .select(
-      "id, sku, status, source, name, brand, size, price, match_kind, subcategory_id, missing_fields, updated_at, images:draft_images(cutout_key, cutout_web_key, ironed_status, ironed_key, ironed_web_key, is_main, status, shot_role, position)",
+      "id, sku, status, source, name, brand, size, price, match_kind, subcategory_id, main_color_hex, field_source, field_confidence, missing_fields, updated_at, images:draft_images(cutout_key, cutout_web_key, ironed_status, ironed_key, ironed_web_key, is_main, status, shot_role, position)",
     )
     .order("updated_at", { ascending: false });
 
@@ -448,7 +464,8 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   const { data, error } = await query;
   if (error) return { success: false, error: error.message };
 
-  type Row = Omit<DraftListItem, "main_web_key" | "photo_keys" | "done_images" | "is_empty"> & {
+  type Row = Omit<DraftListItem, "main_web_key" | "photo_keys" | "done_images" | "is_empty" | "unconfirmed" | "suggested_name"> &
+    Pick<DraftRow, "main_color_hex" | "field_source" | "field_confidence"> & {
     images: Pick<
       DraftImageRow,
       | "cutout_key"
@@ -462,9 +479,11 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
       | "position"
     >[];
   };
+  const rows = data as Row[];
+  const categoryName = await categoryNames(rows.filter((r) => !r.name).map((r) => r.subcategory_id));
   return {
     success: true,
-    data: (data as Row[]).map(({ images, ...d }) => {
+    data: rows.map(({ images, main_color_hex, field_source, field_confidence, ...d }) => {
       const finished = images
         .filter((i) => i.status === "done" && i.cutout_web_key)
         .sort(
@@ -478,6 +497,11 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
         photo_keys: finished.map((i) => shippedKeys(i).web as string),
         done_images: finished.length,
         is_empty: images.length === 0 && !d.name && !d.brand && !d.size && d.price === null,
+        missing_fields: withoutRetiredRequirements(d.missing_fields),
+        unconfirmed: unconfirmedFields({ field_source, field_confidence }),
+        suggested_name: d.name
+          ? null
+          : provisionalName({ subcategoryName: categoryName.get(d.subcategory_id ?? ""), brand: d.brand, colorHex: main_color_hex }),
       };
     }),
   };

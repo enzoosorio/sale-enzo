@@ -12,7 +12,7 @@ describe("blankDraft", () => {
   it("starts as a new product and reports its missing fields, so no step looks complete", () => {
     const d = blankDraft();
     expect(d.match_kind).toBe("new_product");
-    expect(d.missing_fields).toEqual(expect.arrayContaining(["name", "brand", "price", "metadata"]));
+    expect(d.missing_fields).toEqual(expect.arrayContaining(["name", "brand", "size", "price"]));
     for (const s of WIZARD_STEPS.filter((s) => s.key !== "review")) {
       expect(stepStatus(s.key, d.missing_fields, 0), s.key).toBe("pending");
     }

@@ -171,8 +171,6 @@ export const REQUIRED_FIELDS = [
   "category_id",
   "subcategory_id",
   "size",
-  "gender",
-  "fit",
   "main_color_hex",
   "condition_score",
   "price",
@@ -187,9 +185,25 @@ export function computeMissingFields(d: DraftFields): string[] {
   const hasTarget = (id: string | null) => !!id || !!d.target_draft_id;
   if (d.match_kind === "new_variant" && !hasTarget(d.target_product_id)) missing.push("target_product_id");
   if (d.match_kind === "new_item" && !hasTarget(d.target_variant_id)) missing.push("target_variant_id");
-  if (Object.keys(d.metadata).length === 0) missing.push("metadata");
   return missing;
 }
+
+/** Requirements dropped from publishing: drafts saved earlier still list them in `missing_fields`. */
+const NO_LONGER_REQUIRED = new Set(["gender", "fit", "metadata"]);
+export const withoutRetiredRequirements = (stored: readonly string[]) => stored.filter((k) => !NO_LONGER_REQUIRED.has(k));
+
+/** Asked of the owner during review, but publishing doesn't wait for them. */
+export function computePendingFields(d: DraftFields): ("gender" | "fit" | "metadata" | "condition_note")[] {
+  const pending: ReturnType<typeof computePendingFields> = [];
+  if (!d.gender) pending.push("gender");
+  if (!d.fit) pending.push("fit");
+  if (Object.keys(d.metadata).length === 0) pending.push("metadata");
+  if (d.defects.length > 0 && !d.condition_note) pending.push("condition_note");
+  return pending;
+}
+
+/** What a piece is published as when nobody set a gender. */
+export const DEFAULT_GENDER = "unisex" satisfies z.infer<typeof GenderSchema>;
 
 /** Legacy text label kept in product_items.condition for existing queries. */
 export function conditionLabel(score: number): "new" | "like-new" | "used" | "worn" {

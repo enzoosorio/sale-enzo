@@ -244,6 +244,8 @@ function buildCorrections(published: PublishedDraftRow[], max: number): Correcti
       const rawValue = normalizeAttr(raw[key]);
       if (isEmptyAttr(rawValue)) continue; // AI proposed nothing: not a correction
       const finalValue = normalizeAttr(draft[key]);
+      // Published with the field left empty: the owner decided nothing about it.
+      if (isEmptyAttr(finalValue)) continue;
       if (!deepEqual(rawValue, finalValue)) {
         (final as Record<string, unknown>)[key] = draft[key];
       }

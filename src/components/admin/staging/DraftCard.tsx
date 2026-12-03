@@ -23,7 +23,7 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const thumb = mediaUrl(d.main_web_key);
-  const complete = d.missing_fields.length === 0 && d.done_images >= MIN_DONE_IMAGES;
+  const complete = d.missing_fields.length === 0 && d.unconfirmed.length === 0 && d.done_images >= MIN_DONE_IMAGES;
   const href = `/admin/staging/${d.id}`;
   const label = d.name ?? d.sku;
 
@@ -88,7 +88,9 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
           <p className="text-xs text-gray-500">
             {d.sku} · {d.match_kind ? MATCH_SHORT[d.match_kind] : "Sin segmentar"}
           </p>
-          <p className="line-clamp-2 font-medium text-gray-900">{d.name ?? "Sin nombre"}</p>
+          <p className={`line-clamp-2 font-medium ${d.name ? "text-gray-900" : "italic text-gray-500"}`}>
+            {d.name ?? (d.suggested_name ? `Sin nombre · ${d.suggested_name}` : "Sin nombre")}
+          </p>
           <p className="text-sm text-gray-600">{[d.brand, d.size, d.price ? `S/ ${d.price}` : null].filter(Boolean).join(" · ")}</p>
           <div className="flex flex-wrap gap-1 pt-1">
             {d.status === "published" ? (
@@ -107,6 +109,7 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
                   </Badge>
                 )}
                 {d.missing_fields.length > 0 && <Badge tone="red">Faltan {d.missing_fields.length}</Badge>}
+                {d.unconfirmed.length > 0 && <Badge tone="gray">Por confirmar {d.unconfirmed.length}</Badge>}
               </>
             )}
           </div>

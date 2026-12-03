@@ -198,6 +198,11 @@ describe("buildHistory corrections", () => {
     expect(pair.final).toEqual({ fit: "regular", tags: ["basquet", "retro"] });
   });
 
+  it("does not count a field left empty as a correction", () => {
+    const draft = correctionDraft({ fit: null, tags: ["basquet"] });
+    expect(buildHistory(ctx([]), current, [draft]).corrections).toEqual([]);
+  });
+
   it("also reads voice ai_raw.raw when photos are absent", () => {
     const draft = correctionDraft({
       ai_raw: { raw: { fit: "slim", tags: ["basquet"] } },

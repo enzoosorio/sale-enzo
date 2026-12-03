@@ -2,7 +2,7 @@ import type { ProductDetailData } from "@/components/products/ProductDetailView"
 import type { WholeProductStructure } from "@/types/products/products";
 import type { DraftImageRow, DraftRow } from "@/types/staging";
 import { roleRank } from "@/lib/capture/photoSlots";
-import { conditionLabel } from "@/lib/catalog/schema";
+import { conditionLabel, DEFAULT_GENDER } from "@/lib/catalog/schema";
 
 type MediaUrl = (key: string | null) => string | null;
 
@@ -63,7 +63,7 @@ export function draftToCard(draft: DraftRow, images: DraftImageRow[], mediaUrl: 
       main_color_hex: draft.main_color_hex,
       main_color_category_id: null,
       main_img_url: mediaUrl(main ? shippedKeys(main).web : null),
-      gender: draft.gender,
+      gender: draft.gender ?? DEFAULT_GENDER,
       fit: draft.fit,
       metadata: publicVariantMetadata(draft),
       created_at: draft.created_at,
@@ -98,7 +98,7 @@ export function draftToDetail(draft: DraftRow, images: DraftImageRow[], mediaUrl
     description: draft.description,
     size: draft.size,
     fitsLike,
-    gender: draft.gender,
+    gender: draft.gender ?? DEFAULT_GENDER,
     fit: draft.fit,
     price: Number(draft.price ?? 0),
     compareAtPrice: draft.compare_at_price ? Number(draft.compare_at_price) : null,

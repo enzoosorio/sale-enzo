@@ -5,29 +5,51 @@ import { AlertTriangle, ArrowRight, Check, Circle, ExternalLink } from "lucide-r
 import { DraftPreview } from "@/components/admin/staging/DraftPreview";
 import { Section } from "@/components/admin/staging/fields";
 import { slotLabel } from "@/lib/capture/photoSlots";
-import { CONFIDENCE } from "@/lib/catalog/confidence";
-import { FIELD_LABEL, stepMissing, WIZARD_STEPS, type StepKey } from "@/lib/capture/wizardSteps";
+import { CONFIDENCE, unconfirmedFields } from "@/lib/catalog/confidence";
+import { fieldLabels, FIELD_LABEL, stepMissing, stepOfField, WIZARD_STEPS, type StepKey } from "@/lib/capture/wizardSteps";
+import { computePendingFields, DEFAULT_GENDER, GENDER_LABELS, type RequiredField } from "@/lib/catalog/schema";
 import { orderedDoneImages } from "@/lib/staging/draftToPreview";
 import type { DraftWithImages } from "@/types/staging";
 
 const CHECKLIST = WIZARD_STEPS.filter((s) => s.key !== "review");
 
+/** The suggested value as the owner can judge it here; null when only its own step can show it (ids). */
+function suggestedValue(draft: DraftWithImages, key: RequiredField): string | null {
+  const value = draft[key];
+  if (value === null || key.endsWith("_id")) return null;
+  if (key === "price") return `S/ ${Number(value)}`;
+  if (key === "condition_score") return `${Number(value)}/10`;
+  return String(value);
+}
+
 export function ReviewStep({
   draft,
   warnings,
   goTo,
+  confirm,
 }: {
   draft: DraftWithImages;
   warnings: string[];
   goTo: (step: StepKey) => void;
+  /** Accepts an AI suggestion as-is. */
+  confirm: (key: RequiredField) => void;
 }) {
   const [showPreview, setShowPreview] = useState(false);
   const done = orderedDoneImages(draft.images).length;
   const published = draft.status === "published";
   const discarded = draft.status === "discarded";
+  const locked = published || discarded;
 
-  const rows = CHECKLIST.map((s) => ({ ...s, missing: stepMissing(s.key, draft.missing_fields, done) }));
-  const pendingCount = rows.filter((r) => r.missing.length).length;
+  // Empty ones are already listed as missing.
+  const unconfirmed = locked ? [] : unconfirmedFields(draft).filter((key) => draft[key] !== null);
+  const optionalPending = locked ? [] : computePendingFields(draft);
+
+  const rows = CHECKLIST.map((s) => ({
+    ...s,
+    missing: stepMissing(s.key, draft.missing_fields, done),
+    unsure: unconfirmed.filter((key) => stepOfField(key) === s.key),
+  }));
+  const pendingCount = rows.filter((r) => r.missing.length || r.unsure.length).length;
 
   const photosToCheck = draft.images
     .filter((i) => i.status === "done" && (i.needs_review || i.ironed_status === "ready"))
@@ -37,9 +59,11 @@ export function ReviewStep({
       why: i.needs_review ? "Recorte dudoso" : "Planchada sin decidir",
     }));
 
+  // The rest of the unsure suggestions (the required ones have their own section above).
   // category_id travels with subcategory_id (one picker), so it is listed once, as the latter.
+  const listedAbove = new Set<string>([...unconfirmed, "category_id"]);
   const aiSuggested = Object.keys(draft.field_source)
-    .filter((key) => key !== "category_id")
+    .filter((key) => !listedAbove.has(key))
     .filter((key) => draft.field_source[key] === "ai" && (draft.field_confidence[key] ?? 0) < CONFIDENCE.autofill)
     .map((key) => ({
       key,
@@ -80,7 +104,7 @@ export function ReviewStep({
                 onClick={() => goTo(r.key)}
                 className="flex w-full items-start gap-3 px-4 py-3.5 text-left hover:bg-gray-50"
               >
-                {r.missing.length === 0 ? (
+                {r.missing.length === 0 && r.unsure.length === 0 ? (
                   <Check className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                 ) : (
                   <Circle className="mt-0.5 h-5 w-5 shrink-0 text-gray-300" />
@@ -88,6 +112,7 @@ export function ReviewStep({
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-gray-900">{r.label}</span>
                   {r.missing.length > 0 && <span className="block text-sm text-gray-500">Falta: {r.missing.join(", ")}</span>}
+                  {r.unsure.length > 0 && <span className="block text-sm text-amber-700">Por confirmar: {fieldLabels(r.unsure)}</span>}
                 </span>
                 <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
               </button>
@@ -95,6 +120,60 @@ export function ReviewStep({
           ))}
         </ul>
       </Section>
+
+      {unconfirmed.length > 0 && (
+        <Section title="Confirma lo sugerido por la IA" subtitle="Datos obligatorios que la IA puso con poca seguridad. Publicar espera tu visto bueno.">
+          <ul className="divide-y divide-amber-100 overflow-hidden rounded-2xl border border-amber-200 bg-amber-50">
+            {unconfirmed.map((key) => {
+              const value = suggestedValue(draft, key);
+              const step = stepOfField(key);
+              return (
+                <li key={key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <button type="button" onClick={() => step && goTo(step)} className="min-h-10 min-w-0 flex-1 text-left">
+                    <span className="block font-medium text-amber-900">{FIELD_LABEL[key] ?? key}</span>
+                    <span className="block truncate text-amber-700">
+                      {value ?? "Míralo en su paso"} · {Math.round((draft.field_confidence[key] ?? 0) * 100)}% confianza
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (value === null ? step && goTo(step) : confirm(key))}
+                    className="h-10 shrink-0 rounded-full bg-amber-100 px-4 font-medium text-amber-900 hover:bg-amber-200"
+                  >
+                    {value === null ? "Revisar" : "Confirmar ✓"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+
+      {optionalPending.length > 0 && (
+        <Section title="Pendiente, no bloquea" subtitle="Puedes publicar así y completarlo si lo sabes.">
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200 bg-white">
+            {optionalPending.map((key) => {
+              const step = stepOfField(key);
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    onClick={() => step && goTo(step)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-gray-50"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium text-gray-900">{FIELD_LABEL[key] ?? key}</span>
+                      {key === "gender" && <span className="block text-gray-500">Se publicará como {GENDER_LABELS[DEFAULT_GENDER]}.</span>}
+                      {key === "condition_note" && <span className="block text-gray-500">Hay defectos anotados y ninguna nota para quien compra.</span>}
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-gray-400" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
 
       {warnings.length > 0 && (
         <ul className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -126,8 +205,8 @@ export function ReviewStep({
 
       {aiSuggested.length > 0 && (
         <Section
-          title="Sugeridos por la IA — revisa antes de publicar"
-          subtitle="Estos valores se completaron desde las fotos con poca seguridad. Confírmalos o corrígelos; no bloquean la publicación."
+          title="Otras sugerencias de la IA"
+          subtitle="Se completaron desde las fotos con poca seguridad. Confírmalas o corrígelas en su paso; no bloquean la publicación."
         >
           <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-amber-200 bg-amber-50">
             {aiSuggested.map((f) => (

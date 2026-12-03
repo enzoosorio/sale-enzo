@@ -3,6 +3,7 @@
 import { Field, Section, SelectField } from "@/components/admin/staging/fields";
 import { aiFieldProps } from "@/lib/capture/aiField";
 import {
+  DEFAULT_GENDER,
   FIT_LABELS,
   FITS,
   GENDER_LABELS,
@@ -59,12 +60,15 @@ export function VariantStep({ draft, locked, tone, set }: StepProps) {
       <Section title="Talla y calce">
         <div className="space-y-6">
           <ChipSelect label="Talla" value={draft.size} tone={tone("size")} {...aiFieldProps(draft, "size", set)} disabled={locked} options={SIZES.map((s) => ({ value: s, label: s }))} onChange={(v) => set("size", v)} />
-          <ChipSelect label="Género" value={draft.gender} tone={tone("gender")} {...aiFieldProps(draft, "gender", set)} disabled={locked} options={GENDERS.map((g) => ({ value: g, label: GENDER_LABELS[g] }))} onChange={(v) => set("gender", v)} />
+          <div className="space-y-2">
+            <ChipSelect label="Género" value={draft.gender} tone={tone("gender")} {...aiFieldProps(draft, "gender", set)} disabled={locked} options={GENDERS.map((g) => ({ value: g, label: GENDER_LABELS[g] }))} onChange={(v) => set("gender", v)} />
+            {!draft.gender && !locked && <p className="text-xs text-gray-500">Si lo dejas vacío se publica como {GENDER_LABELS[DEFAULT_GENDER]}.</p>}
+          </div>
           <ChipSelect label="Fit" value={draft.fit} tone={tone("fit")} {...aiFieldProps(draft, "fit", set)} disabled={locked} options={FITS.map((f) => ({ value: f, label: FIT_LABELS[f] }))} onChange={(v) => set("fit", v)} />
         </div>
       </Section>
 
-      <Section title="Detalles" subtitle={tone("metadata") === "missing" ? "Agrega al menos uno." : "Lo que hace especial a la prenda."}>
+      <Section title="Detalles" subtitle="Lo que hace especial a la prenda.">
         <div className="space-y-5">{PRIMARY_META.map(metaField)}</div>
       </Section>
 

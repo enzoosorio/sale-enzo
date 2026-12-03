@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { useGSAP } from "@gsap/react";
@@ -10,8 +10,8 @@ import { ArrowLeft, ArrowRight, Loader2, Rocket } from "lucide-react";
 import { createDraft, updateDraft, type DraftUpdate } from "@/actions/admin/staging";
 import type { FieldTone } from "@/components/admin/staging/fields";
 import { blankDraft, isSaved } from "@/lib/capture/blankDraft";
-import { parseStep, STEP_FIELDS, stepStatus, WIZARD_STEPS, type StepKey, type StepStatus } from "@/lib/capture/wizardSteps";
-import { CONFIDENCE, legacyConfidenceKey, LEGACY_UNCERTAIN_BELOW } from "@/lib/catalog/confidence";
+import { parseStep, stepOfField, stepStatus, WIZARD_STEPS, type StepKey, type StepStatus } from "@/lib/capture/wizardSteps";
+import { CONFIDENCE, legacyConfidenceKey, LEGACY_UNCERTAIN_BELOW, unconfirmedFields } from "@/lib/catalog/confidence";
 import { MIN_DONE_IMAGES, type DraftFields } from "@/lib/catalog/schema";
 import { orderedDoneImages } from "@/lib/staging/draftToPreview";
 import { usePhotoAnalysis, type PhotoAnalysisMeta } from "@/hooks/usePhotoAnalysis";
@@ -44,9 +44,6 @@ const CHANGE_LABEL: Partial<Record<keyof DraftFields, string>> = {
   price: "precio",
   defects: "defectos",
 };
-
-const stepOfField = (key: string): StepKey | undefined =>
-  (Object.keys(STEP_FIELDS) as (keyof typeof STEP_FIELDS)[]).find((s) => STEP_FIELDS[s].includes(key));
 
 interface Props {
   /** null = nothing exists yet; the draft is created on the first real input */
@@ -100,15 +97,15 @@ export function CaptureWizard({ draft: initial, context }: Props) {
   const { pending: publishing, publish } = useDraftActions(draft);
 
   const doneImages = orderedDoneImages(draft.images).length;
-  const statuses = useMemo(
-    () =>
-      Object.fromEntries(WIZARD_STEPS.map((s) => [s.key, stepStatus(s.key, draft.missing_fields, doneImages)])) as Record<
-        StepKey,
-        StepStatus
-      >,
-    [draft.missing_fields, doneImages],
-  );
-  const canPublish = !locked && draft.missing_fields.length === 0 && doneImages >= MIN_DONE_IMAGES;
+  const unconfirmed = locked ? [] : unconfirmedFields(draft);
+  // What holds publishing: empty required fields and unsure AI suggestions nobody confirmed.
+  const blocking = [...draft.missing_fields, ...unconfirmed];
+  const statuses = Object.fromEntries(WIZARD_STEPS.map((s) => [s.key, stepStatus(s.key, blocking, doneImages)])) as Record<
+    StepKey,
+    StepStatus
+  >;
+  const canPublish = !locked && blocking.length === 0 && doneImages >= MIN_DONE_IMAGES;
+  const blockedLabel = draft.missing_fields.length === 0 && unconfirmed.length > 0 ? "Confirma lo sugerido para publicar" : "Completa los pasos para publicar";
 
   const goTo = useCallback(
     (next: StepKey) => {
@@ -260,7 +257,7 @@ export function CaptureWizard({ draft: initial, context }: Props) {
             )}
             {step === "variant" && <VariantStep {...stepProps} />}
             {step === "price" && <PriceStep {...stepProps} />}
-            {step === "review" && <ReviewStep draft={draft} warnings={warnings} goTo={goTo} />}
+            {step === "review" && <ReviewStep draft={draft} warnings={warnings} goTo={goTo} confirm={(key) => set(key, draft[key])} />}
           </div>
         </div>
         {!locked && step !== "review" && <VoiceFab draftId={draft.id} onDraft={onVoiceDraft} ensureDraft={ensureDraft} />}
@@ -305,7 +302,7 @@ export function CaptureWizard({ draft: initial, context }: Props) {
               className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-gray-900 text-sm font-medium text-white disabled:opacity-40"
             >
               {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-              {publishing ? "Publicando…" : canPublish ? "Publicar" : "Completa los pasos para publicar"}
+              {publishing ? "Publicando…" : canPublish ? "Publicar" : blockedLabel}
             </button>
           )}
         </div>
