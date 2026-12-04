@@ -29,6 +29,8 @@ let client: S3Client | null = null;
 function r2(): S3Client {
   client ??= new S3Client({
     region: "auto",
+    // A presigned PUT has no body yet. Do not sign it with the checksum of an empty payload.
+    requestChecksumCalculation: "WHEN_REQUIRED",
     endpoint: `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`,
     credentials: {
       accessKeyId: env("R2_ACCESS_KEY_ID"),

@@ -51,7 +51,8 @@ interface Props {
 export function PhotoCompare({ image, locked, retouch, onChange }: Props) {
   // The owner's pick only holds for the current generation: a new ironing resets the view to "what to look at next".
   const [pick, setPick] = useState<{ tab: Tab; version: number } | null>(null);
-  const tab: Tab = pick && pick.version === image.ironed_version ? pick.tab : image.ironed_status === "ready" ? "ironed" : "cutout";
+  const defaultTab: Tab = image.ironed_status === "ready" ? "ironed" : image.cutout_web_key ? "cutout" : "original";
+  const tab = pick && pick.version === image.ironed_version ? pick.tab : defaultTab;
   const setTab = (t: Tab) => setPick({ tab: t, version: image.ironed_version });
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   const [originalError, setOriginalError] = useState(false);
@@ -177,9 +178,9 @@ export function PhotoCompare({ image, locked, retouch, onChange }: Props) {
         </div>
       )}
 
-      {retouch.error && (
+      {(retouch.error || image.error) && (
         <p className="text-sm text-rose-600" role="alert">
-          {retouch.error}
+          {retouch.error ?? image.error}
         </p>
       )}
 

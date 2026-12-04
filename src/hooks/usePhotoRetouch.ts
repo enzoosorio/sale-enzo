@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { updateDraftImage } from "@/actions/admin/staging";
 import { bgProviders } from "@/lib/bg/types";
 import { compareIroned } from "@/lib/capture/ironCheck";
+import { requestCutout } from "@/lib/capture/requestCutout";
 import { runWorkerJob } from "@/lib/capture/runWorkerJob";
 import type { DraftImageRow } from "@/types/staging";
 import { createImageWorker } from "@/workers/createImageWorker";
@@ -21,7 +22,7 @@ export interface RetouchBusy {
 /**
  * On-demand edits of one stored photo, one at a time:
  *  - iron:  original → /api/admin/retouch (AI) → same worker + quality gate → versioned renditions
- *  - recut: original → worker with the server model (BiRefNet) → replaces the cutout
+ *  - recut: stored original → server cutout (BiRefNet) → replaces the cutout
  * Nothing ships until the owner decides; both leave the plain photo intact.
  */
 export function usePhotoRetouch(draftId: string, onDone: () => void) {
@@ -125,24 +126,9 @@ export function usePhotoRetouch(draftId: string, onDone: () => void) {
     (image: DraftImageRow) =>
       guard(async () => {
         setBusy({ imageId: image.id, kind: "recut", stage: "processing" });
-        const signed = await fetch(`/api/admin/r2/original?imageId=${image.id}`);
-        if (!signed.ok) throw new Error("No se pudo leer el original");
-        const original = await (await fetch(((await signed.json()) as { url: string }).url)).blob();
-
-        const uploads = await presign(image, ["cutout", "web"]);
-        // The point of this action is a second opinion: the server model only.
-        const done = await withWorker((worker) =>
-          runWorkerJob(worker, { jobId: crypto.randomUUID(), mode: "recut", file: original, uploads, providers: ["replicate"] }, () => undefined),
-        );
-        if (done.mode !== "recut") throw new Error("Unexpected worker result");
-
-        setBusy({ imageId: image.id, kind: "recut", stage: "saving" });
-        const { ms, ...fields } = done.result;
-        void ms;
-        const saved = await updateDraftImage(image.id, fields);
-        if (!saved.success) throw new Error(saved.error);
+        await requestCutout(draftId, image.id, { force: true });
       }),
-    [guard, presign, withWorker],
+    [draftId, guard],
   );
 
   return { busy, error, iron, recut };

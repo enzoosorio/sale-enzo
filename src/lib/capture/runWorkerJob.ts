@@ -19,6 +19,7 @@ export function runWorkerJob(
   job: WorkerJob,
   onProgress: (stage: WorkerStage, fraction?: number) => void,
   watchdogMs = DEFAULT_WATCHDOG_MS,
+  signal?: AbortSignal,
 ): Promise<WorkerDone> {
   return new Promise<WorkerDone>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
@@ -28,6 +29,7 @@ export function runWorkerJob(
       worker.removeEventListener("message", onMessage);
       worker.removeEventListener("error", onError);
       worker.removeEventListener("messageerror", onMessageError);
+      signal?.removeEventListener("abort", onAbort);
     };
     const fail = (error: Error) => {
       cleanup();
@@ -55,11 +57,20 @@ export function runWorkerJob(
     function onMessageError() {
       fail(new WorkerCrash("El worker de imágenes devolvió datos ilegibles"));
     }
+    function onAbort() {
+      fail(new DOMException("El procesamiento se canceló", "AbortError"));
+    }
 
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener("abort", onAbort, { once: true });
     worker.addEventListener("message", onMessage);
     worker.addEventListener("error", onError);
     worker.addEventListener("messageerror", onMessageError);
     arm();
-    worker.postMessage(job);
+    try {
+      worker.postMessage(job);
+    } catch (e) {
+      fail(new WorkerCrash(e instanceof Error ? e.message : String(e)));
+    }
   });
 }

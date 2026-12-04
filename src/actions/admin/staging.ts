@@ -82,30 +82,38 @@ export async function updateDraft(id: string, patch: DraftUpdate): Promise<Resul
   const parsed = UpdateSchema.safeParse(patch);
   if (!parsed.success) return { success: false, error: parsed.error.message };
 
-  const current = await getDraft(id);
-  if (!current) return { success: false, error: "Draft not found" };
-  if (current.status === "published") return { success: false, error: "Draft already published" };
+  // Background processing and photo analysis can update the same draft while it is being edited.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await getDraft(id);
+    if (!current) return { success: false, error: "Draft not found" };
+    if (current.status === "published") return { success: false, error: "Draft already published" };
 
-  const merged = fieldsOf({ ...current, ...parsed.data } as DraftRow);
-  // Any DraftFields key in the update was just decided by the owner: it becomes
-  // theirs (field_source "user"), so future AI passes leave it alone.
-  const editedKeys = (Object.keys(EMPTY_DRAFT_FIELDS) as (keyof DraftFields)[]).filter((k) => k in parsed.data);
-  const fieldSource =
-    parsed.data.field_source ??
-    (editedKeys.length
-      ? { ...(current.field_source ?? {}), ...Object.fromEntries(editedKeys.map((k) => [k, "user"] as const)) }
-      : undefined);
+    const merged = fieldsOf({ ...current, ...parsed.data } as DraftRow);
+    // Any DraftFields key in the update was just decided by the owner: it becomes
+    // theirs (field_source "user"), so future AI passes leave it alone.
+    const editedKeys = (Object.keys(EMPTY_DRAFT_FIELDS) as (keyof DraftFields)[]).filter((k) => k in parsed.data);
+    const fieldSource =
+      parsed.data.field_source ??
+      (editedKeys.length
+        ? { ...(current.field_source ?? {}), ...Object.fromEntries(editedKeys.map((k) => [k, "user"] as const)) }
+        : undefined);
 
-  const { error } = await staging()
-    .from("product_drafts")
-    .update({ ...parsed.data, field_source: fieldSource, missing_fields: computeMissingFields(merged) })
-    .eq("id", id);
-  if (error) return { success: false, error: error.message };
+    const { data: written, error } = await staging()
+      .from("product_drafts")
+      .update({ ...parsed.data, field_source: fieldSource, missing_fields: computeMissingFields(merged) })
+      .eq("id", id)
+      .eq("updated_at", current.updated_at)
+      .select("id")
+      .maybeSingle();
+    if (error) return { success: false, error: error.message };
+    if (!written) continue;
 
-  revalidatePath(`/admin/staging/${id}`);
-  revalidatePath("/admin/staging");
-  const updated = await getDraft(id);
-  return updated ? { success: true, data: updated } : { success: false, error: "Draft vanished" };
+    revalidatePath(`/admin/staging/${id}`);
+    revalidatePath("/admin/staging");
+    const updated = await getDraft(id);
+    return updated ? { success: true, data: updated } : { success: false, error: "Draft vanished" };
+  }
+  return { success: false, error: "El borrador cambió mientras se guardaba. Vuelve a intentarlo." };
 }
 
 export async function discardDraft(id: string): Promise<Result> {
@@ -384,16 +392,25 @@ export async function reorderDraftImages(draftId: string, orderedIds: string[]):
 
 export async function deleteDraftImage(imageId: string): Promise<Result> {
   if (!(await getAdminUserId())) return unauthorized;
-  const { data: image } = await staging().from("draft_images").select("*").eq("id", imageId).maybeSingle();
-  if (!image) return { success: false, error: "Image not found" };
+  const { data: current, error: loadError } = await staging()
+    .from("draft_images").select("product_drafts!inner(status)").eq("id", imageId).maybeSingle();
+  if (loadError) return { success: false, error: loadError.message };
+  if (!current) return { success: true, data: undefined };
+  const parent = current.product_drafts as unknown as Pick<DraftRow, "status">;
+  if (parent.status === "published" || parent.status === "discarded") {
+    return { success: false, error: "El borrador ya está cerrado" };
+  }
+  // Remove the row first. An in-flight server cutout can no longer attach new renditions.
+  const { data: image, error } = await staging().from("draft_images").delete().eq("id", imageId).select("*").maybeSingle();
+  if (error) return { success: false, error: error.message };
+  if (!image) return { success: true, data: undefined };
   const img = image as DraftImageRow;
 
-  if (img.original_key) await deleteObjects("originals", [img.original_key]);
-  await deleteObjects(
-    "media",
-    [img.cutout_key, img.cutout_web_key, img.ironed_key, img.ironed_web_key].filter((k): k is string => !!k),
-  );
-  await staging().from("draft_images").delete().eq("id", imageId);
+  const cleanup = await Promise.allSettled([
+    deleteObjects("originals", img.original_key ? [img.original_key] : []),
+    deleteObjects("media", [img.cutout_key, img.cutout_web_key, img.ironed_key, img.ironed_web_key].filter((k): k is string => !!k)),
+  ]);
+  if (cleanup.some((result) => result.status === "rejected")) console.warn("capture.photo.cleanup_failed", { imageId });
 
   if (img.is_main) {
     const { data: next } = await staging()

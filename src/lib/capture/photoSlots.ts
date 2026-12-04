@@ -24,6 +24,11 @@ export const EXTRA_SLOT = PHOTO_SLOTS[PHOTO_SLOTS.length - 1];
 export const REQUIRED_SLOTS = PHOTO_SLOTS.filter((s) => s.required);
 export const OPTIONAL_SLOTS = PHOTO_SLOTS.filter((s) => !s.required);
 
+/** Vision uses uploaded originals, even while their web renditions are pending. */
+export function hasRequiredOriginals(images: readonly { shot_role: ShotRole | null; original_key: string | null }[]): boolean {
+  return REQUIRED_SLOTS.every(({ role }) => images.some((image) => image.shot_role === role && !!image.original_key));
+}
+
 export const slotLabel = (role: ShotRole): string => PHOTO_SLOTS.find((s) => s.role === role)?.label ?? role;
 
 /** Display rank of a role; unassigned photos go last. */

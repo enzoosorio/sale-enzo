@@ -97,4 +97,17 @@ describe("runWorkerJob", () => {
     worker.emit({ type: "progress", jobId: "j1", stage: "encode" });
     expect(onProgress).not.toHaveBeenCalled();
   });
+
+  it("releases listeners immediately when the wizard closes", async () => {
+    const worker = new FakeWorker();
+    const controller = new AbortController();
+    const onProgress = vi.fn();
+    const pending = runWorkerJob(worker as unknown as Worker, job, onProgress, undefined, controller.signal);
+
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    worker.emit({ type: "progress", jobId: "j1", stage: "encode" });
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Keyboard, Loader2, Mic, Send, Square, X } from "lucide-react";
 import { inputClass } from "@/components/admin/staging/fields";
 import { useVoiceCapture } from "@/hooks/useVoiceCapture";
@@ -23,12 +23,14 @@ export function VoiceFab({
   disabled,
   onDraft,
   ensureDraft,
+  leadingAction,
 }: {
   /** "" while the draft hasn't been created yet */
   draftId: string;
   disabled?: boolean;
   onDraft: (draft: DraftWithImages, warnings: string[]) => void;
   ensureDraft: () => Promise<string>;
+  leadingAction?: ReactNode;
 }) {
   const { state, transcript, error, start, stop, submitText } = useVoiceCapture(draftId, onDraft, ensureDraft);
   const [typing, setTyping] = useState(false);
@@ -37,7 +39,7 @@ export function VoiceFab({
   const showPanel = typing || state !== "idle";
 
   return (
-    <div className="pointer-events-none absolute bottom-4 right-4 z-30 flex flex-col items-end gap-3">
+    <div className="flex flex-col items-end gap-3">
       {showPanel && (
         <div className="pointer-events-auto w-[min(21rem,calc(100vw-2rem))] space-y-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-lg">
           <div className="flex items-start justify-between gap-3">
@@ -90,6 +92,7 @@ export function VoiceFab({
       )}
 
       <div className="pointer-events-auto flex items-center gap-3">
+        {leadingAction}
         <button
           type="button"
           onClick={() => setTyping((t) => !t)}

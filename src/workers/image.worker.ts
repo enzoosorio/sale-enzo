@@ -30,6 +30,7 @@ import {
   type CutoutQuality,
 } from "@/lib/capture/imageOps";
 import type { BackgroundRemover, BgProvider } from "@/lib/bg/types";
+import { uploadPhoto as put } from "@/lib/capture/upload";
 
 export interface PresignedUpload {
   kind: "original" | "cutout" | "web" | "ironed" | "ironed-web";
@@ -111,22 +112,6 @@ async function getRemover(provider: BgProvider): Promise<BackgroundRemover> {
     removers.set(provider, remover);
   }
   return remover;
-}
-
-/** PUT with one retry on network errors and 5xx. A 4xx (e.g. an expired presigned URL) fails at once. */
-async function put(upload: PresignedUpload, body: Blob): Promise<void> {
-  let failure = "network error";
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await fetch(upload.url, { method: "PUT", body, headers: { "content-type": upload.contentType } });
-      if (res.ok) return;
-      failure = String(res.status);
-      if (res.status < 500) break;
-    } catch (e) {
-      failure = e instanceof Error ? e.message : String(e);
-    }
-  }
-  throw new Error(`R2 upload ${upload.kind} failed: ${failure}`);
 }
 
 /** Safari can't encode WebP via canvas; fall back to the jsquash WASM encoder. */

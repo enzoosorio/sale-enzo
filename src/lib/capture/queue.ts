@@ -22,6 +22,8 @@ export interface CaptureJob {
   /** staging.draft_images row reserved for this photo */
   imageId: string | null;
   position: number | null;
+  /** The original is in R2 and recorded on the draft. Older jobs omit this. */
+  originalUploaded?: boolean;
   stage?: string;
   error?: string;
   ms?: number;

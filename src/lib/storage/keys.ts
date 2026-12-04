@@ -1,6 +1,6 @@
 /**
  * R2 object key layout, shared by client workers and server routes.
- *   originals/{category}/{sku}/{n}.jpg            (private bucket)
+ *   originals/{category}/{sku}/{n}-{imageId}.{ext} (private bucket)
  *   cutout/{category}/{sku}/{n}.webp              (public bucket, full resolution)
  *   web/{category}/{sku}/{n}.webp                 (public bucket, compressed)
  *   ironed/{category}/{sku}/{n}-v{ver}.webp       (public bucket, ironed full)
@@ -11,6 +11,16 @@
  */
 
 export type ImageKind = "original" | "cutout" | "web" | "ironed" | "ironed-web";
+
+export const ORIGINAL_IMAGE_EXTENSIONS = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "image/heic": "heic",
+  "image/heif": "heif",
+} as const;
 
 const PREFIX: Record<ImageKind, string> = {
   original: "originals",
@@ -41,15 +51,17 @@ export function imageKey(
   return `${PREFIX[kind]}/${category}/${sku}/${position}.${ext}`;
 }
 
-/** Guards presign requests: the key must belong to this sku and have the expected shape. */
+/** The key must belong to this sku and have the expected shape. */
 export function isKeyForSku(key: string, sku: string): boolean {
+  const original = key.match(/^originals\/[a-z0-9-]+\/([A-Z]{2}-\d{4,})\/\d+(?:-[a-f0-9-]{36}\.(?:jpg|png|webp|gif|avif|heic|heif)|\.jpg)$/i);
+  if (original) return original[1] === sku;
   const m = key.match(
-    /^(originals|cutout|web|ironed|ironed-web)\/([a-z0-9-]+)\/([A-Z]{2}-\d{4,})\/(\d{1,2})(-v\d{1,2})?\.(jpg|webp)$/i,
+    /^(cutout|web|ironed|ironed-web)\/([a-z0-9-]+)\/([A-Z]{2}-\d{4,})\/\d+(?:(-v\d{1,2})|(-[a-f0-9-]{36}))?\.webp$/i,
   );
   if (!m || m[3] !== sku) return false;
-  const [, prefix, , , , version, ext] = m;
+  const [, prefix, , , version] = m;
   const versioned = prefix === "ironed" || prefix === "ironed-web";
-  return (prefix === "originals") === (ext === "jpg") && versioned === !!version;
+  return versioned === !!version;
 }
 
 export const bucketForKind = (kind: ImageKind): "originals" | "media" =>

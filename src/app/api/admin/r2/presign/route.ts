@@ -2,15 +2,19 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
 import { presignPut, publicUrl } from "@/lib/r2";
-import { bucketForKind, imageKey, isVersionedKind, type ImageKind } from "@/lib/storage/keys";
+import { bucketForKind, imageKey, isVersionedKind, ORIGINAL_IMAGE_EXTENSIONS, type ImageKind } from "@/lib/storage/keys";
 import { draftCategorySlug, staging } from "@/lib/staging/db";
 
 const BodySchema = z.object({
   draftId: z.uuid(),
-  position: z.number().int().min(0).max(19),
+  position: z.number().int().min(0).max(2_147_483_647),
   kinds: z.array(z.enum(["original", "cutout", "web", "ironed", "ironed-web"])).min(1),
   /** Required for ironed kinds: the version suffix comes from this row, never from the client. */
   imageId: z.uuid().optional(),
+  originalContentType: z.custom<keyof typeof ORIGINAL_IMAGE_EXTENSIONS>(
+    (type) => typeof type === "string" && Object.hasOwn(ORIGINAL_IMAGE_EXTENSIONS, type),
+    "Formato de foto no compatible",
+  ).optional(),
 });
 
 const CONTENT_TYPE: Record<ImageKind, string> = {
@@ -34,7 +38,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.message }, { status: 400 });
   }
-  const { draftId, position, kinds, imageId } = parsed.data;
+  const { draftId, position, kinds, imageId, originalContentType } = parsed.data;
 
   const { data: draft, error } = await staging()
     .from("product_drafts")
@@ -47,7 +51,8 @@ export async function POST(req: Request) {
 
   // Versioned kinds take their generation from the image row the retouch route already bumped.
   let version: number | undefined;
-  if (kinds.some(isVersionedKind)) {
+  const versioned = kinds.some(isVersionedKind);
+  if (versioned || imageId) {
     if (!imageId) return NextResponse.json({ error: "imageId is required for ironed uploads" }, { status: 400 });
     const { data: image } = await staging()
       .from("draft_images")
@@ -57,7 +62,7 @@ export async function POST(req: Request) {
     if (!image || image.draft_id !== draftId || image.position !== position) {
       return NextResponse.json({ error: "Image not found" }, { status: 404 });
     }
-    if (image.ironed_status !== "pending" || image.ironed_version < 1) {
+    if (versioned && (image.ironed_status !== "pending" || image.ironed_version < 1)) {
       return NextResponse.json({ error: "No ironing in progress for this image" }, { status: 409 });
     }
     version = image.ironed_version;
@@ -66,12 +71,15 @@ export async function POST(req: Request) {
   const category = await draftCategorySlug(draft);
   const uploads = await Promise.all(
     kinds.map(async (kind) => {
-      const key = imageKey(kind, category, draft.sku, position, isVersionedKind(kind) ? version : undefined);
+      const baseKey = imageKey(kind, category, draft.sku, position, isVersionedKind(kind) ? version : undefined);
+      const contentType = kind === "original" ? (originalContentType ?? "image/jpeg") : CONTENT_TYPE[kind];
+      const extension = kind === "original" ? ORIGINAL_IMAGE_EXTENSIONS[originalContentType ?? "image/jpeg"] : "webp";
+      const key = imageId && !isVersionedKind(kind) ? baseKey.replace(/\.[^.]+$/, `-${imageId}.${extension}`) : baseKey;
       return {
         kind,
         key,
-        contentType: CONTENT_TYPE[kind],
-        url: await presignPut(bucketForKind(kind), key, CONTENT_TYPE[kind]),
+        contentType,
+        url: await presignPut(bucketForKind(kind), key, contentType),
         publicUrl: kind === "original" ? null : publicUrl(key),
       };
     }),
