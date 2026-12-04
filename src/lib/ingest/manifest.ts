@@ -72,9 +72,9 @@ export const ManifestPhotoSchema = z.object({
   originalName: z.string().min(1),
   /** From EXIF; null when the file carries no date */
   capturedAt: IsoDateTime.nullable(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-  bytes: z.number().int().positive(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  bytes: z.number().int().nonnegative(),
   /** Where it was last placed, relative to the batch folder. Informative: folders win. */
   path: z.string().min(1),
   /** Cached so a re-run never pays to describe the same photo twice */
@@ -82,6 +82,13 @@ export const ManifestPhotoSchema = z.object({
   describedWith: z.object({ model: z.string(), at: IsoDateTime }).nullable(),
   /** Why the photo couldn't be read or described */
   error: z.string().nullable(),
+  sourcePath: z.string().optional(),
+  sourceSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  sourceBytes: z.number().int().nonnegative().optional(),
+  sourceModifiedAt: IsoDateTime.nullable().optional(),
+  capturedLocal: z.string().nullable().optional(),
+  orientation: z.number().int().min(1).max(8).nullable().optional(),
+  unassignedReason: z.string().optional(),
 });
 
 export const ManifestGarmentSchema = z.object({
@@ -99,6 +106,8 @@ export const BatchManifestSchema = z.object({
   source: z.object({ kind: z.enum(["folder", "zip", "drive"]), ref: z.string() }),
   photos: z.array(ManifestPhotoSchema),
   garments: z.array(ManifestGarmentSchema),
+  ignoredEntries: z.array(z.string()).optional(),
+  groupedAt: IsoDateTime.optional(),
 });
 
 export type PhotoDescription = z.infer<typeof PhotoDescriptionSchema>;
