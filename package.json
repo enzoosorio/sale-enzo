@@ -19,6 +19,7 @@
     "search:eval": "tsx scripts/eval-search.ts",
     "photos:eval": "tsx scripts/eval-photos.ts",
     "photos:process": "node --conditions=react-server --import tsx scripts/process-photos.ts",
+    "iron:lab": "tsx scripts/iron-lab/server.ts",
     "test:db": "supabase test db --local",
     "test:race": "bash scripts/test-checkout-race.sh"
   },

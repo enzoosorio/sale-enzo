@@ -52,6 +52,7 @@ export function geminiProvider(
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1",
   fetchImpl: typeof fetch = fetch,
+  prompt = IRON_PROMPT,
 ): ProtectedRetouchProvider {
   const request = async (path: string, body: object, revision?: string): Promise<unknown> => {
     if (!apiKey) throw new RetouchError("GEMINI_API_KEY no está configurada", 501);
@@ -76,7 +77,7 @@ export function geminiProvider(
         model,
         store: false,
         input: [
-          { type: "text", text: IRON_PROMPT },
+          { type: "text", text: prompt },
           { type: "image", mime_type: input.mime, data: Buffer.from(input.bytes).toString("base64") },
         ],
         response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: "2K" },

@@ -22,6 +22,7 @@ import { compareIroned } from "../src/lib/capture/ironCheck";
 import { geminiProvider } from "../src/lib/retouch/gemini";
 import { photoroomProvider } from "../src/lib/retouch/photoroom";
 import type { RetouchProvider } from "../src/lib/retouch/types";
+import { prepareEvaluationIronInput } from "./photo-evaluation";
 
 config({ path: ".env.local" });
 config({ path: ".env" });
@@ -77,7 +78,7 @@ async function evalBackground(name: string, input: Buffer): Promise<Cell> {
 }
 
 async function evalIron(name: string, input: Buffer, provider: RetouchProvider): Promise<Cell> {
-  const jpeg = await sharp(input).rotate().resize({ width: 1568, height: 1568, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
+  const jpeg = await prepareEvaluationIronInput(input);
   const started = performance.now();
   try {
     const out = await provider.iron({ bytes: new Uint8Array(jpeg), mime: "image/jpeg" });
