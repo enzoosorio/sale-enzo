@@ -66,3 +66,14 @@ export function isKeyForSku(key: string, sku: string): boolean {
 
 export const bucketForKind = (kind: ImageKind): "originals" | "media" =>
   kind === "original" ? "originals" : "media";
+
+/** Derive both immutable output keys from the original's category and SKU. */
+export function freshRenditionKeys(original: string, sku: string, position: number, generation: string) {
+  if (!original.startsWith("originals/") || !isKeyForSku(original, sku)) {
+    throw new Error("La ubicación del original no corresponde al borrador.");
+  }
+  const category = original.split("/")[1];
+  const withGeneration = (kind: "cutout" | "web") =>
+    imageKey(kind, category, sku, position).replace(/\.webp$/, `-${generation}.webp`);
+  return { cutout_key: withGeneration("cutout"), cutout_web_key: withGeneration("web") };
+}

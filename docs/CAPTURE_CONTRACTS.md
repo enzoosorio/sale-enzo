@@ -27,9 +27,9 @@ Quien sube hace solo esto: reserva la fila (`reserveDraftImage`), sube el origin
 1. **Qué toma:** filas con `original_key` en `pending`, de borradores no publicados ni descartados. También las `processing` sin cambios desde hace más de `STALE_PROCESSING_MS` (10 min): son de un procesador que murió. Las `failed` no se reintentan solas; el dueño pulsa "Reintentar en la PC".
 2. **Reclamar:** pasar a `processing` con una guarda (`id` + `updated_at` leído). Si no actualiza ninguna fila, otro la cambió: saltarla.
 3. **Claves nuevas siempre.** El bucket público se cachea un año como inmutable: `cutout/{categoría}/{SKU}/{n}-{uuid}.webp` y `web/{categoría}/{SKU}/{n}-{uuid}.webp` (`isKeyForSku` las acepta). Al guardar bien, borrar los objetos anteriores.
-4. **Guardar con guarda:** `status = 'processing'` y el mismo `original_key`. Si no actualiza nada, borrar lo recién subido.
+4. **Guardar con guarda:** `status = 'processing'`, el mismo `original_key` y el `updated_at` que devolvió el reclamo. Si otro procesador tomó la fila, descartar las dos salidas nuevas. Si se perdió la respuesta y el guardado pudo haberse completado, conservarlas.
 5. **Fallo:** `status = 'failed'` y `error`. Las claves anteriores se quedan.
-6. **Colores del borrador:** si la foto es la principal (`is_main`) y tiene `dominant_colors`, escribir `main_color_hex` (el primero) y `secondary_colors` (hasta 3 más), salvo que `field_source.main_color_hex = 'user'`. No marcar el campo como `user`. Después recalcular `missing_fields` con `computeMissingFields`.
+6. **Colores del borrador:** si la foto es la principal (`is_main`) y tiene `dominant_colors`, escribir `main_color_hex` (el primero) y `secondary_colors` (hasta 3 más), salvo que `field_source.main_color_hex = 'user'`. No marcar el campo como `user`. Recalcular `missing_fields` con `computeMissingFields` y guardar el borrador y la foto en la misma transacción.
 7. No tocar las columnas `ironed_*`.
 
 ## 3. Qué se hace con cada foto
@@ -46,6 +46,41 @@ Lo decide el rol (`photoTreatment`):
 **Salida de "solo web":** encuadre completo, sin recorte, girada según EXIF y sin metadatos (sin GPS). Mismas columnas: `cutout_key` (WebP calidad 90, tamaño completo), `cutout_web_key` (máx. 1600 px, calidad 80), `width`, `height`, `bytes_cutout`, `bytes_web`; `bg_provider = null`, `cutout_quality = null`, `needs_review = false`, `dominant_colors = []`, `status = 'done'`.
 
 `bg_provider` es lo que distingue una salida de la otra. `'local'` requiere la migración `supabase/migrations/20261204000001_draft_image_local_bg_provider.sql`; **hay que aplicarla antes de ejecutar el procesador**.
+
+### Ejecutar S2 en la PC
+
+Para comparar motores, pon diez tomas completas en una carpeta y usa una carpeta nueva de salida. La hoja `contactos.html` enlaza cada recorte a tamaño completo. `resultados.json` guarda veredictos, métricas, tiempos y errores por foto. La comparación usa archivos locales y puede descargar los pesos la primera vez.
+
+```sh
+npm run photos:process -- --compare ingest/muestra --output ingest/comparacion
+```
+
+`green` usa el fondo verde y Sharp. Para agregar BiRefNet e IMG.LY a la comparación, crea `ingest/tools/package.json` en el checkout principal con este contenido y ejecuta `npm install --prefix ingest/tools --ignore-scripts`. El override usa el mismo Sharp que la app y evita el instalador de la versión anterior en Windows. [BiRefNet Lite ONNX (MIT)](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) · [IMG.LY (AGPL)](https://github.com/imgly/background-removal-js#license).
+
+```json
+{
+  "private": true,
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@imgly/background-removal-node": "1.4.5",
+    "heic-decode": "2.1.0"
+  },
+  "overrides": {
+    "@imgly/background-removal-node": { "sharp": "0.35.4" }
+  }
+}
+```
+
+Para procesar HEIC sin instalar los modelos, basta `npm install --prefix ingest/tools heic-decode@2.1.0`. Usa `--tools-dir` si guardas las herramientas en otra carpeta.
+
+Antes de procesar la cola, aplica las dos migraciones locales de fotos (`20261204000001` y `20261204000002`) al entorno de prueba. El comando usa el acceso de tu cuenta de administrador de Supabase y las credenciales R2 de la PC. Añade `PHOTOS_ADMIN_EMAIL` y `PHOTOS_ADMIN_PASSWORD` a un archivo privado `.env.local` o pásalo con `--env-file`. El checkout principal es la ruta de referencia para `.env.local`, `.env` e `ingest/tools` incluso desde un worktree.
+
+```sh
+npm run photos:process -- --dry-run
+npm run photos:process -- --engine green --watch
+```
+
+Sustituye `green` por el motor que elijas después de la comparación. El modo normal toma hasta 25 pendientes por ejecución, configurable con `--limit`. `--watch` repite la consulta cada cinco segundos y se detiene con Ctrl+C después de la foto en curso. En PowerShell, usa `npm.cmd run photos:process --% -- --dry-run` para pasar argumentos. `--sample <foto> --engine <motor> --output <archivo.webp>` saca un recorte suelto que el laboratorio de planchado puede usar como entrada.
 
 ### Volver a pendiente
 
