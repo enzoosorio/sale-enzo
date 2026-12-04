@@ -19,7 +19,12 @@ export default async function StagingPage({ searchParams }: { searchParams: Prom
   const result = await listDrafts({ status });
   const drafts = result.success ? result.data : [];
   const ready = drafts.filter(
-    (d) => d.status !== "published" && d.missing_fields.length === 0 && d.unconfirmed.length === 0 && d.done_images >= MIN_DONE_IMAGES,
+    (d) =>
+      d.status !== "published" &&
+      d.missing_fields.length === 0 &&
+      d.unconfirmed.length === 0 &&
+      d.done_images >= MIN_DONE_IMAGES &&
+      d.unprocessed_images === 0,
   );
 
   const empties = drafts.filter((d) => d.is_empty && d.status === "capturing");

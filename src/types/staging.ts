@@ -5,6 +5,8 @@ import type { UUID, Timestamp } from "@/types/shared-types";
 
 export type DraftSource = "voice" | "xlsx" | "manual";
 export type DraftImageStatus = "pending" | "processing" | "done" | "failed";
+/** `local` is the processor on the owner's PC; the others only appear on older photos. */
+export type BgProvider = "imgly" | "replicate" | "local";
 /** none → pending (generating) → ready (owner decides) → accepted (ships) | rejected | failed */
 export type IronedStatus = "none" | "pending" | "ready" | "accepted" | "rejected" | "failed";
 
@@ -46,10 +48,10 @@ export interface DraftImageRow {
   bytes_cutout: number | null;
   bytes_web: number | null;
   dominant_colors: string[];
-  /** Provider whose cutout was kept, and the quality gate's verdict on it */
-  bg_provider: "imgly" | "replicate" | null;
+  /** Who made the cutout (null: pending, or a web-only photo), and the quality gate's verdict on it */
+  bg_provider: BgProvider | null;
   cutout_quality: CutoutQuality | null;
-  /** No provider passed the gate: the owner must check this cutout */
+  /** The cutout didn't pass the quality gate: the owner must check it */
   needs_review: boolean;
   /** AI-ironed rendition (versioned R2 keys); only ships when accepted */
   ironed_status: IronedStatus;

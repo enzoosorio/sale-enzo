@@ -10,7 +10,11 @@ import type { DraftImageRow } from "@/types/staging";
 
 const showError = (e: unknown) => toast.error(e instanceof Error ? e.message : "No se pudo guardar la foto");
 
-/** Persist originals independently of sequential server cutouts. */
+/**
+ * The wizard's upload queue. Owned by the wizard, not by a step, so changing step
+ * never interrupts an upload. It only stores originals; processing happens later,
+ * off this device.
+ */
 export function useCaptureQueue(
   draftId: string,
   ensureDraft: () => Promise<string>,
@@ -28,11 +32,7 @@ export function useCaptureQueue(
   useEffect(() => {
     if (!draftId) return;
     const runner = startCaptureQueue(draftId, {
-      onJobs: (stored) => setJobs((previous) => {
-        const stages = new Map(previous.map((job) => [job.id, job.stage]));
-        return stored.map((job) => job.status === "processing" ? { ...job, stage: stages.get(job.id) } : job);
-      }),
-      onProgress: (id, stage) => setJobs((previous) => previous.map((job) => job.id === id ? { ...job, stage } : job)),
+      onJobs: setJobs,
       onImageChange: (image) => eventsRef.current.onImageChange(image),
       onRefresh: () => eventsRef.current.onRefresh(),
       onError: showError,

@@ -1,5 +1,7 @@
 # Guía: probar la captura desde el celular
 
+> **Desactualizada.** El teléfono ya no quita fondos ni usa un worker: solo sube originales, y el recorte se hace en la PC. Los pasos sobre el worker, la descarga del modelo, el planchado y "Rehacer fondo" no aplican. Ver [CAPTURE_CONTRACTS.md](CAPTURE_CONTRACTS.md).
+
 Estado al 3 de diciembre de 2026.
 
 | Paso previo | Estado |

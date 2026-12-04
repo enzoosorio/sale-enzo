@@ -7,8 +7,10 @@ import toast from "react-hot-toast";
 import { assignImageRole } from "@/actions/admin/staging";
 import { Section } from "@/components/admin/staging/fields";
 import type { useCaptureQueue } from "@/hooks/useCaptureQueue";
-import { usePhotoRetouch } from "@/hooks/usePhotoRetouch";
-import { EXTRA_SLOT, isSingleSlot, OPTIONAL_SLOTS, PHOTO_SLOTS, REQUIRED_SLOTS, slotLabel, type PhotoSlot } from "@/lib/capture/photoSlots";
+import { useOriginalUrl } from "@/hooks/useOriginalUrl";
+import type { PhotoRetouch } from "@/hooks/usePhotoRetouch";
+import { EXTRA_SLOT, isSingleSlot, MAIN_SLOTS, OPTIONAL_SLOTS, PHOTO_SLOTS, slotLabel, type PhotoSlot } from "@/lib/capture/photoSlots";
+import { isUnprocessed, unprocessedLabel } from "@/lib/capture/photoState";
 import type { CaptureJob } from "@/lib/capture/queue";
 import type { ShotRole } from "@/lib/catalog/schema";
 import { mediaUrlStamped } from "@/lib/images/media";
@@ -18,16 +20,6 @@ import { BottomSheet } from "../BottomSheet";
 import { PhotoCompare } from "../PhotoCompare";
 import { SlotArt } from "../slotArt";
 
-const STAGE_LABEL: Record<string, string> = {
-  "upload-original": "Subiendo original",
-  "server-cutout": "Original guardado · quitando fondo",
-  model: "Preparando recorte en el dispositivo",
-  "remove-bg": "Quitando fondo",
-  fallback: "Probando otro método",
-  encode: "Comprimiendo",
-  "upload-cutouts": "Subiendo recorte",
-};
-
 type Item = { kind: "image"; image: DraftImageRow } | { kind: "job"; job: CaptureJob };
 
 const CHECKER = "bg-[repeating-conic-gradient(#f3f4f6_0_25%,#fff_0_50%)] bg-size-[16px_16px]";
@@ -36,22 +28,24 @@ interface Props {
   draft: DraftWithImages;
   locked: boolean;
   queue: ReturnType<typeof useCaptureQueue>;
+  retouch: PhotoRetouch;
+  ironEnabled: boolean;
   onChange: () => void;
 }
 
 /**
  * Guided photo capture. Every shot has a named slot with a placeholder showing
  * what to take; photos can also be taken in any order (unassigned) and moved
- * into their slot afterwards. The capture queue uploads originals and requests server cutouts.
+ * into their slot afterwards. This device only uploads originals: cutouts are
+ * made later on the owner's PC.
  */
-export function PhotosStep({ draft, locked, queue, onChange }: Props) {
+export function PhotosStep({ draft, locked, queue, retouch, ironEnabled, onChange }: Props) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const roleRef = useRef<ShotRole | null>(null);
   const [selection, setSelection] = useState<{ imageId: string | null; jobId?: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const { jobs, addFiles, retry, deletePhoto } = queue;
-  const retouch = usePhotoRetouch(draft.id, onChange);
 
   const activeJobs = jobs.filter((j) => j.status !== "done");
   const jobByImage = new Map(activeJobs.filter((j) => j.imageId).map((j) => [j.imageId as string, j]));
@@ -120,10 +114,10 @@ export function PhotosStep({ draft, locked, queue, onChange }: Props) {
     <div className={`space-y-10 ${pending ? "opacity-70 transition-opacity" : ""}`}>
       <Section
         title="Fotos"
-        subtitle="Toma una foto o elígela de tu galería. Toca una foto para verla, moverla o eliminarla."
+        subtitle="Para analizar bastan la de frente y la de espalda o detalle. Toca una foto para verla, moverla o eliminarla."
       >
-        <div className="grid grid-cols-2 gap-4">
-          {REQUIRED_SLOTS.map((slot) => (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          {MAIN_SLOTS.map((slot) => (
             <div key={slot.role}>{renderTile(slot, itemsFor(slot.role)[0])}</div>
           ))}
         </div>
@@ -172,7 +166,7 @@ export function PhotosStep({ draft, locked, queue, onChange }: Props) {
           <div className="grid grid-cols-3 gap-3">
             {unassigned.map((item) => {
               const key = item.kind === "job" ? item.job.id : item.image.id;
-              const sentinel: PhotoSlot = { role: "extra", label: "Sin asignar", hint: "", required: false };
+              const sentinel: PhotoSlot = { role: "extra", label: "Sin asignar", hint: "", need: "optional" };
               return <div key={key}>{renderTile(sentinel, item)}</div>;
             })}
           </div>
@@ -221,7 +215,7 @@ export function PhotosStep({ draft, locked, queue, onChange }: Props) {
           {sheetJob ? (
             <LocalPreview key={sheetJob.id} file={sheetJob.file} />
           ) : sheetImage?.original_key ? (
-            <PhotoCompare key={sheetImage.id} image={sheetImage} locked={locked} retouch={retouch} onChange={onChange} />
+            <PhotoCompare key={sheetImage.id} image={sheetImage} locked={locked} retouch={retouch} ironEnabled={ironEnabled} onChange={onChange} />
           ) : null}
           {sheetImage && !locked && (
             <div>
@@ -304,21 +298,36 @@ function PhotoTile({
   // immutable cache when a cutout was redone in place.
   const shipped = shippedKeys(image);
   const src = mediaUrlStamped(shipped.web, image.ironed_status === "accepted" ? `v${image.ironed_version}` : `${image.bytes_web ?? ""}-${image.bg_provider ?? ""}`);
+  // Until the PC processes it, the photo is shown as it was taken.
+  const waiting = isUnprocessed(image);
+  const original = useOriginalUrl(image.id, image.original_key, waiting);
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onOpen}
-      aria-label={`${label}: cambiar o mover`}
-      className={`relative block aspect-4/5 w-full overflow-hidden rounded-2xl border ${CHECKER} ${
+      aria-label={`${label}${waiting ? `: ${unprocessedLabel(image)}` : ""}. Ver, cambiar o mover`}
+      className={`relative block aspect-4/5 w-full overflow-hidden rounded-2xl border ${waiting ? "bg-gray-100" : CHECKER} ${
         image.shot_role === "front" ? "border-gray-900 ring-1 ring-gray-900" : "border-gray-200"
       }`}
     >
-      {src && image.status === "done" ? (
+      {waiting && original.url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- private original behind a short-lived signed URL
+        <img src={original.url} alt={label} onError={original.fail} className="absolute inset-0 h-full w-full object-cover" />
+      ) : src && image.status === "done" ? (
         <Image src={src} alt={label} fill sizes="(min-width: 640px) 200px, 45vw" className="object-contain" />
       ) : (
         <span className="absolute inset-0 grid place-items-center p-2 text-center text-xs text-gray-500">
-          {image.status === "failed" ? image.error ?? "El recorte falló" : image.original_key ? "Original guardado · recorte pendiente" : "Subida pendiente"}
+          {waiting ? (original.failed ? "Original guardado" : "Cargando…") : image.status === "failed" ? image.error ?? "No se pudo subir" : "Subida pendiente"}
+        </span>
+      )}
+      {waiting && (
+        <span
+          className={`absolute left-2 right-2 top-2 mx-auto w-fit rounded-md px-1.5 py-1 text-center text-[11px] font-medium leading-tight ${
+            image.status === "failed" ? "bg-rose-100 text-rose-900" : "bg-white/95 text-gray-800"
+          }`}
+        >
+          {unprocessedLabel(image)}
         </span>
       )}
       <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium text-gray-800 backdrop-blur">
@@ -345,9 +354,7 @@ function PhotoTile({
 
 function JobTile({ job, label, disabled, onOpen }: { job: CaptureJob; label: string; disabled: boolean; onOpen: () => void }) {
   const thumb = useObjectUrl(job.file);
-  const labelText = job.status === "failed"
-    ? (job.originalUploaded ? "Recorte pendiente" : "No se pudo subir")
-    : STAGE_LABEL[job.stage ?? ""] ?? (job.originalUploaded ? "Original subido" : "En cola para subir");
+  const labelText = job.status === "failed" ? "No se pudo subir" : job.status === "processing" ? "Subiendo original" : "En cola para subir";
 
   return (
     <button

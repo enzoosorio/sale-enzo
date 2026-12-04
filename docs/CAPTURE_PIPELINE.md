@@ -8,16 +8,14 @@ Todo lo de aquí está leído del código (rutas indicadas); si el código cambi
 ```
 /admin/capture/new  ->  CaptureWizard (5 pasos: Fotos · Producto · Variante · Precio · Revisar)
 
- FOTOS ──► cola local (IndexedDB) ──► Web Worker (en el navegador)
-            original sin tocar ───────────────────────────────► R2 privado (originals/)
-            quita fondo (on-device) ─► control de calidad ─► (si falla) Replicate BiRefNet
-            recorta, WebP completo + WebP web, colores dominantes ─► R2 público (media/)
-            fila en staging.draft_images (+ colores del recorte principal -> borrador)
+ FOTOS ──► cola local (IndexedDB) ──► original sin tocar ──► R2 privado (originals/)
+            fila en staging.draft_images "pendiente"
+                 └─► procesador en la PC: recorte (o solo web) ──► R2 público (media/)
 
- [Analizar con IA]  (botón, manual)   originales ─► OpenAI visión ─► política de confianza ─► borrador
+ [IA]  (burbuja, manual)            originales ─► OpenAI visión ─► política de confianza ─► borrador
  [Voz]              micrófono ─► transcripción ─► OpenAI texto ─► política de confianza ─► borrador
  [Verificar en la web]  nombre ─► OpenAI web_search ─► sugerencias (tú aplicas)
- [Planchar]         original ─► Gemini/PhotoRoom ─► mismo worker ─► comparas y aceptas/rechazas
+ [Planchar]         recorte ─► Gemini (protegido) ─► el servidor guarda ─► comparas y aceptas/rechazas
  [Texto público]    datos ─► OpenAI texto ─► descripción + nota de estado
 
  REVISAR ──► Publicar ──► products ─► product_variants ─► product_items
@@ -29,19 +27,13 @@ Todo lo que la IA propone se guarda en el **borrador** (`staging.product_drafts`
 ## 2. Paso a paso
 
 ### 2.1 Fotos (en tu teléfono o PC)
-- Casillas con nombre: **Frente** y **Espalda** (obligatorias, mínimo 2 fotos procesadas), **Etiqueta**, **Detalle**, **Defecto**, **Otra** (`src/lib/capture/photoSlots.ts`).
+- Casillas con nombre: **Frente**, **Espalda** y **Detalle** (para analizar: frente y además espalda o detalle), **Etiqueta**, **Defecto**, **Otra** (`src/lib/capture/photoSlots.ts`).
 - El borrador se crea al primer dato real (primera foto o primer campo). Cada campo se guarda solo al escribirlo, y queda marcado como **tuyo** (`field_source = "user"`).
-- Cada foto entra a una cola persistente en el navegador (sobrevive a recargas). Una a la vez:
-  1. Reserva su posición y pide URLs firmadas de subida a `/api/admin/r2/presign`.
-  2. El Web Worker (`src/workers/image.worker.ts`) sube el **original sin tocar** al bucket privado mientras corre el resto.
-  3. Reduce una copia a 2048 px para el modelo.
-  4. **Quitar fondo** con una cadena de proveedores: primero el de `NEXT_PUBLIC_BG_PROVIDER` (por defecto `imgly`, en el propio dispositivo). Se revisa con un control de calidad sobre una miniatura de 512 px (recorte vacío, prenda perdida, fondo que no se quitó, manchas sueltas, bordes tocados, máscara borrosa). Veredicto `ok` / `suspect` / `failed`. Si no es `ok`, prueba el siguiente (Replicate BiRefNet, vía `/api/admin/bg`). Gana el mejor veredicto; si ninguno es `ok`, la foto queda marcada **`needs_review`** y aparece en Revisar como "Recorte dudoso".
-  5. Recorta al contorno de la prenda y codifica **dos WebP**: completo (calidad 90) y web (máx. 1600 px, calidad 80). Calcula **colores dominantes** desde una miniatura de 96 px.
-  6. Sube ambos al bucket público y guarda la fila (`bg_provider`, `cutout_quality`, `needs_review`, `dominant_colors`…).
-  7. Si es la foto principal, el primer color dominante pasa a `main_color_hex` y hasta 3 más a `secondary_colors` del borrador.
+- Cada foto entra a una cola persistente en el navegador (sobrevive a recargas y a cambiar de paso). Una a la vez: reserva su posición, pide la URL firmada a `/api/admin/r2/presign`, sube el **original sin tocar** al bucket privado y guarda `original_key`.
+- El teléfono no descarga ni ejecuta ningún modelo. La foto queda **pendiente** hasta que la procese la PC: ver [CAPTURE_CONTRACTS.md](CAPTURE_CONTRACTS.md).
 
 ### 2.2 "Analizar con IA" (`/api/admin/analyze-photos`)
-- Es un **botón** (en Fotos y en el menú ⋯); no corre solo. Pide al menos una foto procesada; rinde mejor con frente + etiqueta.
+- Es la burbuja **IA**, abajo a la derecha en todos los pasos; no corre sola. Se activa cuando están subidos los originales de frente y de espalda o detalle, sin esperar recortes.
 - Modelo: `OPENAI_VISION_MODEL` (por defecto `gpt-6-luna`), esfuerzo de razonamiento `low`, salida JSON estricta.
 - Qué ve el modelo: los **originales** (URL firmada de 5 min; `detail: high` para frente y etiqueta, `auto` el resto), el rol de cada foto, las pistas del dueño ("front primero") y el estado actual del formulario.
 - Contexto cerrado: taxonomía de categorías, lista de marcas, y un catálogo reducido (hasta 60 productos parecidos al nombre/marca que ya hayas escrito).
@@ -61,17 +53,16 @@ Todo lo que la IA propone se guarda en el **borrador** (`staging.product_drafts`
 - Responses API de OpenAI con `web_search` (`OPENAI_WEB_MODEL`). Solo **sugiere**: botones "Aplicar" por campo. Las fuentes salen de las citas reales de la respuesta, no del JSON del modelo.
 
 ### 2.5 Planchar (`/api/admin/retouch`)
-- Por foto, a demanda. No se plancha una foto de **Defecto**. Máximo **2 generaciones** por foto; la generación se cuenta *antes* de llamar al proveedor y se devuelve si falla.
-- El servidor lee el original privado, lo gira según EXIF, lo reduce a 1568 px (JPEG 92) y lo manda a **Gemini** (`GEMINI_IMAGE_MODEL`, por defecto `gemini-nano-banana-2.1`) o PhotoRoom (`RETOUCH_PROVIDER`). Prompt en 3.3.
-- El resultado vuelve al navegador y pasa por **el mismo worker** (quitar fondo + control de calidad) y se sube con clave versionada (`ironed/.../n-vN.webp`).
-- Comprobación automática contra el recorte sin planchar: cambio de proporción (sospechoso > 8 %, falla > 20 %) y desvío de paleta (sospechoso > 12 %, falla > 22 %).
-- Tú comparas **original / recorte / planchada** y aceptas o rechazas. **Solo lo aceptado se publica**; si no, se usa el recorte normal.
+- Manual, desde la revisión y foto por foto. Solo fotos de prenda (frente, espalda, otra, sin asignar): **detalle, etiqueta y defecto nunca se planchan**. Máximo **2 generaciones** por foto; la generación se cuenta *antes* de llamar al proveedor.
+- Oculto salvo con `CAPTURE_PROTECTED_IRON=true` y `GEMINI_API_KEY`.
+- El servidor toma el **recorte** guardado. Un detector (`GEMINI_IRON_DETECTOR_MODEL`) marca logos, texto, etiquetas y desgaste; **Gemini** (`GEMINI_IMAGE_MODEL`) genera una guía planchada (prompt en 3.3) y al recorte original solo se le aplica una corrección suave de luz fuera de las zonas marcadas (`src/lib/retouch/protectedIron.ts`). Se guarda con clave versionada (`ironed/.../n-vN.webp`).
+- Tú comparas **original / recorte / planchada / cambios**, con ampliación 2×, y aceptas o rechazas. **Solo lo aceptado se publica**; si no, se usa el recorte normal.
 
 ### 2.6 Texto público (`/api/admin/copy`, desde el paso Precio)
 - `OPENAI_CHAT_MODEL` (por defecto `gpt-6-luna`), esfuerzo `low`. Genera `description` y `condition_note` y luego `auditCopy` revisa que no omita defectos ni exagere el estado. Prompt en 3.4.
 
 ### 2.7 Revisar y publicar (`src/actions/admin/publish.ts`)
-Requisitos (`computeMissingFields`): `match_kind, name, brand, category_id, subcategory_id, size, gender, fit, main_color_hex, condition_score, price`, al menos un dato en `metadata` y 2 fotos procesadas. Luego, en orden:
+Requisitos (`computeMissingFields`): `match_kind, name, brand, category_id, subcategory_id, size, gender, fit, main_color_hex, condition_score, price`, al menos un dato en `metadata` y 2 fotos procesadas, sin ninguna foto subida que siga sin procesar. Luego, en orden:
 1. Resuelve dónde se engancha (producto nuevo, variante nueva o unidad nueva de una variante existente; los borradores hermanos se publican primero).
 2. `products` (si es producto nuevo).
 3. `product_variants` + clúster de color (`getOrCreateColorCluster`) + colores secundarios + tags + `variant_images` (con la versión que se publica: planchada si la aceptaste, si no el recorte).
@@ -162,15 +153,14 @@ Además hay reglas de seguridad **en código** (no en el prompt): si el modelo a
 
 ### 3.3 Planchado — prompt (`src/lib/retouch/gemini.ts`)
 ```
-Edit this product photo of a second-hand garment.
-Remove ONLY the small wrinkles and creases in the fabric so the garment looks neatly ironed and flat.
-Keep EXACTLY the same garment: same shape, silhouette and proportions, same colors, fabric texture, seams, stitching, buttons, zippers, logos, prints, labels, tags and any text.
-Do not add, remove, move, resize or redraw anything.
-Do NOT repair, hide or soften stains, holes, pilling, fading, tears, loose threads or any other real wear or damage: they must remain visible exactly as they are.
-Keep the same background, framing, crop and camera angle.
+This is a documentary photo of a second-hand garment. Soften only the shadow of creases on plain fabric.
+Keep the exact framing, margins, gray background, silhouette, garment position and camera angle. Do not recenter or reshape the garment.
+Copy every logo, letter, print, embroidery, neck label, tag, seam, button and zipper unchanged. Never redraw or complete blurry or partial marks.
+Do NOT repair, hide or soften stains, holes, pilling, fading, tears, loose threads or other visible wear. Check the hems, cuffs and collar carefully.
+When a feature may be damage or a logo, leave the whole area untouched, wrinkles included.
 Return only the edited image.
 ```
-La regla de fondo: es ropa de segunda mano; esconder una mancha en la foto sería engañar al comprador.
+La regla de fondo: es ropa de segunda mano; esconder una mancha en la foto sería engañar al comprador. La imagen generada nunca se publica: solo guía la corrección de luz.
 
 ### 3.4 Texto público — system prompt (`src/lib/catalog/copywriter.ts`)
 ```
@@ -233,7 +223,7 @@ Nombre: "…"   Marca: "…"
 
 | Dato | Dónde |
 |---|---|
-| Original de la foto | R2 privado `originals/{categoría}/{SKU}/{n}.jpg` (solo URL firmada) |
+| Original de la foto | R2 privado `originals/{categoría}/{SKU}/{n}-{imageId}.{ext}` (solo URL firmada) |
 | Recorte completo y web | R2 público `cutout/…` y `web/…` (WebP, caché 1 año `immutable`) |
 | Planchada | R2 público `ironed/…-vN.webp` y `ironed-web/…-vN.webp` (con versión) |
 | Estado del borrador | `staging.product_drafts` (campos, `field_source`, `field_confidence`, `ai_raw`, `missing_fields`) |

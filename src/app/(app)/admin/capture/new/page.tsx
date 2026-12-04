@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { CaptureWizard } from "@/components/admin/capture/CaptureWizard";
 import { loadExtractionContext } from "@/lib/catalog/catalogContext";
+import { protectedIronEnabled } from "@/lib/retouch/config";
 import { getDraft } from "@/lib/staging/db";
 import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
 
@@ -22,5 +23,5 @@ export default async function NewCapturePage({ searchParams }: { searchParams: P
   // Not awaited: the Fotos step paints immediately and only the Producto step waits for the catalog.
   const context = loadExtractionContext(supabaseAdmin, { excludeDraftId: d });
 
-  return <CaptureWizard draft={draft} context={context} />;
+  return <CaptureWizard draft={draft} context={context} ironEnabled={protectedIronEnabled()} />;
 }

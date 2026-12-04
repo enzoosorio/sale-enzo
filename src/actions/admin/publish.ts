@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
+import { isUnprocessed } from "@/lib/capture/photoState";
 import { fieldLabels } from "@/lib/capture/wizardSteps";
 import { unconfirmedFields } from "@/lib/catalog/confidence";
 import { computeMissingFields, conditionLabel, DEFAULT_GENDER, EMPTY_DRAFT_FIELDS, MIN_DONE_IMAGES, type DraftFields } from "@/lib/catalog/schema";
@@ -34,6 +35,9 @@ export async function validateForPublish(draft: DraftWithImages): Promise<{ miss
   const blockers: string[] = [];
   const done = orderedDoneImages(draft.images).length;
   if (done < MIN_DONE_IMAGES) blockers.push(`Se necesitan al menos ${MIN_DONE_IMAGES} fotos procesadas (hay ${done})`);
+  // Publishing now would leave these photos out for good.
+  const waiting = draft.images.filter(isUnprocessed).length;
+  if (waiting) blockers.push(`Hay fotos sin procesar (${waiting}): espera a la PC o elimínalas`);
   const unsure = unconfirmedFields(draft);
   if (unsure.length) blockers.push(`Confirma lo sugerido por la IA: ${fieldLabels(unsure)}`);
   if (draft.status === "published") blockers.push("Ya está publicado");

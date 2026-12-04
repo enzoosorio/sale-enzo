@@ -16,9 +16,11 @@ import {
 import { unconfirmedFields } from "@/lib/catalog/confidence";
 import { provisionalName } from "@/lib/catalog/provisionalName";
 import { isSingleSlot, roleRank } from "@/lib/capture/photoSlots";
+import { isUnprocessed, needsReprocessing, photoTreatment, REPROCESS_PATCH, STALE_PROCESSING_MS } from "@/lib/capture/photoState";
 import { shippedKeys } from "@/lib/staging/draftToPreview";
 import { getDraft, staging } from "@/lib/staging/db";
 import { deleteObjects } from "@/lib/r2";
+import { STALE_PENDING_MS } from "@/lib/retouch/rules";
 import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
 import type { DraftImageRow, DraftRow, DraftSource, DraftWithImages } from "@/types/staging";
 
@@ -225,42 +227,14 @@ export async function reserveDraftImage(draftId: string, role: ShotRole | null =
   return { success: true, data: data as DraftImageRow };
 }
 
+/**
+ * What the uploading device may write on a photo row: its stored original, or why
+ * the upload failed. Renditions and ironing are written server-side only.
+ */
 const ImagePatchSchema = z.object({
-  status: z.enum(["pending", "processing", "done", "failed"]).optional(),
+  status: z.enum(["pending", "failed"]).optional(),
   original_key: z.string().optional(),
-  cutout_key: z.string().optional(),
-  cutout_web_key: z.string().optional(),
-  width: z.number().int().positive().optional(),
-  height: z.number().int().positive().optional(),
   bytes_original: z.number().int().nonnegative().optional(),
-  bytes_cutout: z.number().int().nonnegative().optional(),
-  bytes_web: z.number().int().nonnegative().optional(),
-  dominant_colors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).optional(),
-  bg_provider: z.enum(["imgly", "replicate"]).optional(),
-  cutout_quality: z
-    .object({
-      verdict: z.enum(["ok", "suspect", "failed"]),
-      reasons: z.array(z.string()),
-      coverage: z.number(),
-      bboxRatio: z.number(),
-      edgeTouch: z.number(),
-      softAlphaRatio: z.number(),
-      components: z.number(),
-      strayShare: z.number(),
-    })
-    .optional(),
-  needs_review: z.boolean().optional(),
-  ironed_status: z.enum(["none", "pending", "ready", "accepted", "rejected", "failed"]).optional(),
-  ironed_key: z.string().optional(),
-  ironed_web_key: z.string().optional(),
-  ironed_check: z
-    .object({
-      verdict: z.enum(["ok", "suspect", "failed"]),
-      reasons: z.array(z.string()),
-      aspectChange: z.number(),
-      paletteShift: z.number(),
-    })
-    .optional(),
   error: z.string().nullable().optional(),
 });
 
@@ -281,13 +255,45 @@ export async function updateDraftImage(
   if (error || !data) return { success: false, error: error?.message ?? "Update failed" };
 
   const image = data as DraftImageRow;
-  // Colors from the main image's cutout feed the draft automatically
-  if (image.is_main && parsed.data.dominant_colors?.length) {
-    const [main, ...secondary] = parsed.data.dominant_colors;
-    await updateDraft(image.draft_id, { main_color_hex: main, secondary_colors: secondary.slice(0, 3) });
-  }
   revalidatePath(`/admin/staging/${image.draft_id}`);
   return { success: true, data: image };
+}
+
+/**
+ * Sends a stored photo back to the processor: to redo a doubtful cutout or to
+ * retry a failed one. Publishing waits until it is done again.
+ */
+export async function requestReprocess(imageId: string): Promise<Result<DraftImageRow>> {
+  if (!(await getAdminUserId())) return unauthorized;
+
+  const { data: current } = await staging().from("draft_images").select("*").eq("id", imageId).maybeSingle();
+  const image = current as DraftImageRow | null;
+  if (!image?.original_key) return { success: false, error: "La foto necesita un original guardado" };
+  const { data: draft } = await staging().from("product_drafts").select("status").eq("id", image.draft_id).maybeSingle();
+  if (!draft || draft.status === "published" || draft.status === "discarded") {
+    return { success: false, error: "El borrador está cerrado" };
+  }
+  const age = Date.now() - Date.parse(image.updated_at);
+  if (image.status === "processing" && age < STALE_PROCESSING_MS) {
+    return { success: false, error: "La PC está procesando esta foto" };
+  }
+  if (image.ironed_status === "pending" && age < STALE_PENDING_MS) {
+    return { success: false, error: "Espera a que termine el planchado" };
+  }
+
+  const { data, error } = await staging()
+    .from("draft_images")
+    .update(REPROCESS_PATCH)
+    .eq("id", imageId)
+    .eq("updated_at", image.updated_at)
+    .select("*")
+    .maybeSingle();
+  if (error) return { success: false, error: error.message };
+  if (!data) return { success: false, error: "La foto cambió. Vuelve a intentarlo." };
+
+  revalidatePath(`/admin/staging/${image.draft_id}`);
+  revalidatePath("/admin/staging");
+  return { success: true, data: data as DraftImageRow };
 }
 
 /** Makes `imageId` the main image and copies its colors onto the draft. */
@@ -308,22 +314,38 @@ async function applyMainImage(draftId: string, imageId: string): Promise<Result>
 
 /**
  * The owner's call on an ironed rendition: accepted ships to the storefront,
- * rejected keeps the plain cutout. Only an existing rendition can be decided on.
+ * rejected keeps the plain cutout. Only the generation the owner looked at can be
+ * decided on, and only a protected one can be accepted.
  */
-export async function decideIroned(imageId: string, decision: "accepted" | "rejected"): Promise<Result<DraftImageRow>> {
+export async function decideIroned(
+  imageId: string,
+  version: number,
+  decision: "accepted" | "rejected",
+): Promise<Result<DraftImageRow>> {
   if (!(await getAdminUserId())) return unauthorized;
+  if (decision !== "accepted" && decision !== "rejected") return { success: false, error: "Decisión inválida" };
 
   const { data: current } = await staging().from("draft_images").select("*").eq("id", imageId).maybeSingle();
   const image = current as DraftImageRow | null;
   if (!image) return { success: false, error: "Image not found" };
-  if (!["ready", "accepted", "rejected"].includes(image.ironed_status) || !image.ironed_web_key) {
+  if (image.ironed_version !== version || !["ready", "accepted", "rejected"].includes(image.ironed_status) || !image.ironed_web_key) {
     return { success: false, error: "No hay una versión planchada para decidir" };
+  }
+
+  if (decision === "accepted" && (photoTreatment(image.shot_role) !== "cutout" || !image.ironed_check?.protected)) {
+    return { success: false, error: "Esta versión no se puede usar para publicar" };
+  }
+  const { data: draft } = await staging().from("product_drafts").select("status").eq("id", image.draft_id).maybeSingle();
+  if (!draft || draft.status === "published" || draft.status === "discarded") {
+    return { success: false, error: "El borrador está cerrado" };
   }
 
   const { data, error } = await staging()
     .from("draft_images")
     .update({ ironed_status: decision })
     .eq("id", imageId)
+    .eq("ironed_version", version)
+    .eq("updated_at", image.updated_at)
     .select("*")
     .single();
   if (error || !data) return { success: false, error: error?.message ?? "Update failed" };
@@ -348,28 +370,32 @@ export async function assignImageRole(draftId: string, imageId: string, role: Sh
   const parsedRole = ShotRoleSchema.nullable().safeParse(role);
   if (!parsedRole.success) return { success: false, error: "Invalid photo role" };
 
-  const { data: moved } = await staging()
+  const columns = "id, shot_role, status, original_key, bg_provider";
+  type Slotted = Pick<DraftImageRow, "id" | "shot_role" | "status" | "original_key" | "bg_provider">;
+  const { data: movedRow } = await staging()
     .from("draft_images")
-    .select("id, shot_role")
+    .select(columns)
     .eq("id", imageId)
     .eq("draft_id", draftId)
     .maybeSingle();
+  const moved = movedRow as Slotted | null;
   if (!moved) return { success: false, error: "Image not found" };
-  const previousRole = moved.shot_role as ShotRole | null;
+  const previousRole = moved.shot_role;
   if (previousRole === role) return { success: true, data: undefined };
 
-  const setRole = (id: string, shot_role: ShotRole | null) =>
-    staging().from("draft_images").update({ shot_role }).eq("id", id);
+  const setRole = (id: string, shot_role: ShotRole | null, reprocess = false) =>
+    staging().from("draft_images").update({ shot_role, ...(reprocess ? REPROCESS_PATCH : {}) }).eq("id", id);
 
-  const { data: occupant } =
+  const { data: occupantRow } =
     role && isSingleSlot(role)
-      ? await staging().from("draft_images").select("id").eq("draft_id", draftId).eq("shot_role", role).maybeSingle()
+      ? await staging().from("draft_images").select(columns).eq("draft_id", draftId).eq("shot_role", role).maybeSingle()
       : { data: null };
+  const occupant = occupantRow as Slotted | null;
 
   // Clear first so the partial unique index never sees two holders of one slot.
   await setRole(imageId, null);
-  if (occupant) await setRole(occupant.id, previousRole);
-  const { error } = await setRole(imageId, role);
+  if (occupant) await setRole(occupant.id, previousRole, needsReprocessing(occupant, previousRole));
+  const { error } = await setRole(imageId, role, needsReprocessing(moved, role));
   if (error) return { success: false, error: error.message };
 
   if (role === "front") await applyMainImage(draftId, imageId);
@@ -446,6 +472,8 @@ export interface DraftListItem {
   /** Finished web cutouts in display order (main first), for the full-screen viewer */
   photo_keys: string[];
   done_images: number;
+  /** Photos with a stored original that still wait for (or failed) processing */
+  unprocessed_images: number;
   /** Nothing captured yet: no photos and no basic fields */
   is_empty: boolean;
   /** Required fields with an AI suggestion nobody has confirmed */
@@ -470,7 +498,7 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   let query = staging()
     .from("product_drafts")
     .select(
-      "id, sku, status, source, name, brand, size, price, match_kind, subcategory_id, main_color_hex, field_source, field_confidence, missing_fields, updated_at, images:draft_images(cutout_key, cutout_web_key, ironed_status, ironed_key, ironed_web_key, is_main, status, shot_role, position)",
+      "id, sku, status, source, name, brand, size, price, match_kind, subcategory_id, main_color_hex, field_source, field_confidence, missing_fields, updated_at, images:draft_images(original_key, cutout_key, cutout_web_key, ironed_status, ironed_key, ironed_web_key, is_main, status, shot_role, position)",
     )
     .order("updated_at", { ascending: false });
 
@@ -481,10 +509,11 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   const { data, error } = await query;
   if (error) return { success: false, error: error.message };
 
-  type Row = Omit<DraftListItem, "main_web_key" | "photo_keys" | "done_images" | "is_empty" | "unconfirmed" | "suggested_name"> &
+  type Row = Omit<DraftListItem, "main_web_key" | "photo_keys" | "done_images" | "unprocessed_images" | "is_empty" | "unconfirmed" | "suggested_name"> &
     Pick<DraftRow, "main_color_hex" | "field_source" | "field_confidence"> & {
     images: Pick<
       DraftImageRow,
+      | "original_key"
       | "cutout_key"
       | "cutout_web_key"
       | "ironed_status"
@@ -513,6 +542,7 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
         main_web_key: finished[0] ? shippedKeys(finished[0]).web : null,
         photo_keys: finished.map((i) => shippedKeys(i).web as string),
         done_images: finished.length,
+        unprocessed_images: images.filter(isUnprocessed).length,
         is_empty: images.length === 0 && !d.name && !d.brand && !d.size && d.price === null,
         missing_fields: withoutRetiredRequirements(d.missing_fields),
         unconfirmed: unconfirmedFields({ field_source, field_confidence }),

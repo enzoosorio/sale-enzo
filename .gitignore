@@ -49,10 +49,13 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Prebundled capture worker
+# Left over from the on-device capture worker
 /public/workers/
 
-# Self-hosted dotLottie player WASM (copied by scripts/build-worker.mjs)
+# Photo batches on the owner's PC (docs/CAPTURE_CONTRACTS.md). Anchored: src/lib/ingest is code.
+/ingest/
+
+# Self-hosted dotLottie player WASM (copied by scripts/copy-public-assets.mjs)
 /public/lottie/dotlottie-player.wasm
 /.playwright-mcp
 

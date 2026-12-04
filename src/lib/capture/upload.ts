@@ -1,4 +1,10 @@
-import type { PresignedUpload } from "@/workers/image.worker";
+/** A signed PUT URL for one object, as returned by /api/admin/r2/presign. */
+export interface PresignedUpload {
+  kind: "original";
+  key: string;
+  url: string;
+  contentType: string;
+}
 
 /** Retry network errors and 5xx once. A rejected or expired signature needs a new URL. */
 export async function uploadPhoto(upload: PresignedUpload, body: Blob, signal?: AbortSignal): Promise<void> {

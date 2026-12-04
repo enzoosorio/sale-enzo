@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
-import { hasRequiredOriginals } from "@/lib/capture/photoSlots";
+import { hasRequiredOriginals, ORIGINALS_HINT } from "@/lib/capture/photoSlots";
 import { mergePromotions } from "@/lib/catalog/aiGuards";
 import { applyAiFields } from "@/lib/catalog/confidence";
 import { loadExtractionContext } from "@/lib/catalog/catalogContext";
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
 
   const originals = draft.images.filter(hasOriginal);
   if (!hasRequiredOriginals(originals)) {
-    return NextResponse.json({ error: "Sube los originales de frente y espalda para analizar" }, { status: 400 });
+    return NextResponse.json({ error: ORIGINALS_HINT }, { status: 400 });
   }
 
   const hash = hashOriginals(originals);

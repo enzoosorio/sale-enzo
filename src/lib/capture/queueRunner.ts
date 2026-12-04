@@ -1,31 +1,26 @@
 import { deleteDraftImage, reserveDraftImage, updateDraftImage } from "@/actions/admin/staging";
-import { bgProviders } from "@/lib/bg/types";
 import { jobsFor, patchJob, pruneDone, recoverInterrupted, removeJob, type CaptureJob } from "@/lib/capture/queue";
-import { CutoutRequestError, requestCutout } from "@/lib/capture/requestCutout";
-import { runWorkerJob, WorkerCrash } from "@/lib/capture/runWorkerJob";
-import { uploadPhoto } from "@/lib/capture/upload";
+import { uploadPhoto, type PresignedUpload } from "@/lib/capture/upload";
 import { ORIGINAL_IMAGE_EXTENSIONS } from "@/lib/storage/keys";
 import type { DraftImageRow } from "@/types/staging";
-import type { PresignedUpload } from "@/workers/image.worker";
-import { createImageWorker } from "@/workers/createImageWorker";
 
-async function presign(
+async function presignOriginal(
   draftId: string,
   imageId: string,
   position: number,
-  kinds: PresignedUpload["kind"][],
   signal: AbortSignal,
   originalContentType?: string,
-): Promise<PresignedUpload[]> {
+): Promise<PresignedUpload> {
   const res = await fetch("/api/admin/r2/presign", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ draftId, imageId, position, kinds, originalContentType }),
+    body: JSON.stringify({ draftId, imageId, position, originalContentType }),
     signal,
   });
   if (!res.ok) throw new Error(`No se pudo preparar la subida (HTTP ${res.status})`);
-  const { uploads } = (await res.json()) as { uploads: PresignedUpload[] };
-  return uploads;
+  const { upload } = (await res.json()) as { upload?: PresignedUpload };
+  if (!upload) throw new Error("No se recibió la dirección para subir la foto");
+  return upload;
 }
 
 function originalContentType(job: CaptureJob) {
@@ -36,25 +31,23 @@ function originalContentType(job: CaptureJob) {
 
 interface QueueEvents {
   onJobs: (jobs: CaptureJob[]) => void;
-  onProgress: (id: string, stage: string) => void;
   onImageChange: (image: DraftImageRow) => void;
   onRefresh: () => void;
   onError: (error: unknown) => void;
 }
 
-/** One sequential lane for uploads and one for cutouts. Cutting never holds up the next original. */
-export function startCaptureQueue(draftId: string, { onJobs, onProgress, onImageChange, onRefresh, onError }: QueueEvents) {
+/**
+ * Uploads a draft's originals, one at a time, and records each `original_key` as
+ * soon as its file is stored. That is all the capturing device does: the photo
+ * stays `pending` for the processor (docs/CAPTURE_CONTRACTS.md). No image model
+ * is ever downloaded or run here.
+ */
+export function startCaptureQueue(draftId: string, { onJobs, onImageChange, onRefresh, onError }: QueueEvents) {
   const controller = new AbortController();
   const { signal } = controller;
   const deleting = new Set<string>();
-  const active = new Map<string, { finished: Promise<void>; cutout: AbortController | null }>();
-  let worker: Worker | null = null;
+  const active = new Map<string, Promise<void>>();
   const reportError = (error: unknown) => { if (!signal.aborted) onError(error); };
-
-  function stopWorker() {
-    worker?.terminate();
-    worker = null;
-  }
 
   async function refresh() {
     const stored = await jobsFor(draftId);
@@ -62,43 +55,16 @@ export function startCaptureQueue(draftId: string, { onJobs, onProgress, onImage
     onJobs(stored);
   }
 
-  function progress(id: string, stage: string) {
-    if (!signal.aborted) {
-      onProgress(id, stage);
-    }
+  /** The server has the original: the local copy of the file is no longer needed. */
+  async function finish(job: CaptureJob) {
+    await patchJob(job.id, { status: "done", originalUploaded: true });
+    await removeJob(job.id).catch(reportError);
   }
 
-  async function cutoutOnDevice(job: CaptureJob, imageId: string, position: number, jobSignal: AbortSignal) {
-    try {
-      const uploads = await presign(draftId, imageId, position, ["cutout", "web"], jobSignal);
-      const full = uploads.find(({ kind }) => kind === "cutout");
-      const web = uploads.find(({ kind }) => kind === "web");
-      if (!full || !web) throw new Error("No se pudo preparar el recorte");
-      // Store the upload destinations before writing so deletion can clean up an interrupted recut.
-      const prepared = await updateDraftImage(imageId, { status: "processing", error: null, cutout_key: full.key, cutout_web_key: web.key });
-      if (!prepared.success) throw new Error(prepared.error);
-      jobSignal.throwIfAborted();
-      worker ??= createImageWorker();
-      const done = await runWorkerJob(
-        worker, { jobId: job.id, mode: "recut", file: job.file, uploads, providers: bgProviders() },
-        (stage) => progress(job.id, stage), undefined, jobSignal,
-      );
-      if (done.mode !== "recut") throw new Error("El worker devolvió un resultado inesperado");
-      jobSignal.throwIfAborted();
-      const saved = await updateDraftImage(imageId, { ...done.result, status: "done", error: null });
-      if (!saved.success) throw new Error(saved.error);
-      return saved.data;
-    } catch (error) {
-      if (jobSignal.aborted || error instanceof WorkerCrash) stopWorker();
-      if (!jobSignal.aborted) {
-        await updateDraftImage(imageId, { status: "failed", error: error instanceof Error ? error.message : String(error) });
-      }
-      throw error;
-    }
-  }
+  async function processJob(job: CaptureJob) {
+    // Queued by an earlier version only to be cut out on this device.
+    if (job.originalUploaded) return finish(job);
 
-  async function processJob(job: CaptureJob, jobSignal: AbortSignal) {
-    const originalUploaded = !!job.originalUploaded;
     await patchJob(job.id, { status: "processing" });
     await refresh();
     let { imageId, position } = job;
@@ -112,83 +78,46 @@ export function startCaptureQueue(draftId: string, { onJobs, onProgress, onImage
       }
       signal.throwIfAborted();
 
-      if (!originalUploaded) {
-        progress(job.id, "upload-original");
-        const [original] = await presign(draftId, imageId, position, ["original"], signal, originalContentType(job));
-        if (!original) throw new Error("No se recibió la dirección para subir la foto");
-        await uploadPhoto(original, job.file, signal);
-        const saved = await updateDraftImage(imageId, {
-          original_key: original.key, bytes_original: job.file.size, status: "pending", error: null,
-        });
-        if (!saved.success) throw new Error(saved.error);
-        await patchJob(job.id, { originalUploaded: true, status: "queued", stage: undefined });
-        if (!signal.aborted) {
-          onImageChange(saved.data);
-          scheduleCutouts();
-        }
-      } else {
-        progress(job.id, "server-cutout");
-        const started = performance.now();
-        const reservedId = imageId;
-        const reservedPosition = position;
-        const saved = await requestCutout(draftId, reservedId, { signal: jobSignal }).catch((error: unknown) => {
-          if (!(error instanceof CutoutRequestError) || (error.status !== 503 && error.status !== 501)) throw error;
-          jobSignal.throwIfAborted();
-          return cutoutOnDevice(job, reservedId, reservedPosition, jobSignal);
-        });
-        jobSignal.throwIfAborted();
-        await patchJob(job.id, { status: "done", stage: undefined, ms: Math.round(performance.now() - started) });
-        if (!signal.aborted) {
-          onImageChange(saved);
-          onRefresh();
-        }
-        await removeJob(job.id).catch(reportError);
-      }
+      const upload = await presignOriginal(draftId, imageId, position, signal, originalContentType(job));
+      await uploadPhoto(upload, job.file, signal);
+      const saved = await updateDraftImage(imageId, {
+        original_key: upload.key, bytes_original: job.file.size, status: "pending", error: null,
+      });
+      if (!saved.success) throw new Error(saved.error);
+      if (!signal.aborted) onImageChange(saved.data);
+      await finish(job);
+      if (!signal.aborted) onRefresh();
     } catch (e) {
-      if (jobSignal.aborted) return;
+      if (signal.aborted) return;
       const error = e instanceof Error ? e.message : String(e);
-      await patchJob(job.id, { status: "failed", error, stage: undefined });
-      if (originalUploaded) {
-        onRefresh();
-      } else if (imageId) {
+      await patchJob(job.id, { status: "failed", error });
+      if (imageId) {
         const saved = await updateDraftImage(imageId, { status: "failed", error });
         if (saved.success && !signal.aborted) onImageChange(saved.data);
       }
     }
   }
 
-  async function drain(originalUploaded: boolean) {
+  async function drain() {
     while (!signal.aborted) {
-      const job = (await jobsFor(draftId)).find((candidate) =>
-        candidate.status === "queued" && !!candidate.originalUploaded === originalUploaded && !deleting.has(candidate.id),
-      );
+      const job = (await jobsFor(draftId)).find((candidate) => candidate.status === "queued" && !deleting.has(candidate.id));
       if (!job || signal.aborted) return;
-      const cutout = originalUploaded ? new AbortController() : null;
-      const abortOnStop = () => cutout?.abort();
-      if (cutout) signal.addEventListener("abort", abortOnStop, { once: true });
-      const finished = processJob(job, cutout?.signal ?? signal);
-      active.set(job.id, { finished, cutout });
+      const finished = processJob(job);
+      active.set(job.id, finished);
       try {
         await finished;
       } finally {
-        signal.removeEventListener("abort", abortOnStop);
         active.delete(job.id);
         await refresh();
       }
     }
   }
 
-  const ready = recoverInterrupted(draftId).then(() => pruneDone(draftId)).then(refresh).catch(reportError);
-  let originals = ready;
-  let cutouts = ready;
+  let lane = recoverInterrupted(draftId).then(() => pruneDone(draftId)).then(refresh).catch(reportError);
 
-  // Chain wakeups so a photo added while a lane is checking for work is picked up.
-  function scheduleCutouts() {
-    cutouts = cutouts.then(() => drain(true)).catch(reportError);
-  }
+  // Chain wakeups so a photo added while the lane is checking for work is picked up.
   const wake = () => {
-    originals = originals.then(() => drain(false)).catch(reportError);
-    scheduleCutouts();
+    lane = lane.then(drain).catch(reportError);
   };
   wake();
 
@@ -198,11 +127,8 @@ export function startCaptureQueue(draftId: string, { onJobs, onProgress, onImage
       if (deleting.has(job.id)) return;
       deleting.add(job.id);
       try {
-        const running = active.get(job.id);
-        // The upload must record its private key so deletion can remove it.
-        // A server cutout can run concurrently and will discard unused renditions.
-        running?.cutout?.abort();
-        await running?.finished.catch(reportError);
+        // A running upload must record its private key first, so deletion can remove the object.
+        await active.get(job.id)?.catch(reportError);
         const stored = (await jobsFor(draftId)).find(({ id }) => id === job.id);
         const imageId = stored?.imageId ?? job.imageId;
         if (imageId) {
@@ -221,7 +147,6 @@ export function startCaptureQueue(draftId: string, { onJobs, onProgress, onImage
     },
     stop() {
       controller.abort();
-      stopWorker();
     },
   };
 }

@@ -1,4 +1,5 @@
-import { RetouchError, type RetouchImage, type RetouchProvider } from "./types";
+import { z } from "zod";
+import { RetouchError, type ProtectedRetouchProvider, type RetouchImage } from "./types";
 
 /**
  * Gemini image editing through the Interactions API.
@@ -8,23 +9,23 @@ import { RetouchError, type RetouchImage, type RetouchProvider } from "./types";
  * 1K image). The image API needs a Google AI Studio key with billing enabled;
  * a Gemini app subscription does not include it.
  */
-const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const API = "https://generativelanguage.googleapis.com/v1beta";
 const TIMEOUT_MS = 55_000;
 
-/**
- * The prompt is the guardrail: the edit must be invisible except for the wrinkles,
- * and real wear has to stay visible (this is a second-hand shop; hiding a stain
- * or a hole in a photo is a misrepresentation).
- */
 export const IRON_PROMPT = [
-  "Edit this product photo of a second-hand garment.",
-  "Remove ONLY the small wrinkles and creases in the fabric so the garment looks neatly ironed and flat.",
-  "Keep EXACTLY the same garment: same shape, silhouette and proportions, same colors, fabric texture, seams, stitching, buttons, zippers, logos, prints, labels, tags and any text.",
-  "Do not add, remove, move, resize or redraw anything.",
-  "Do NOT repair, hide or soften stains, holes, pilling, fading, tears, loose threads or any other real wear or damage: they must remain visible exactly as they are.",
-  "Keep the same background, framing, crop and camera angle.",
+  "This is a documentary photo of a second-hand garment. Soften only the shadow of creases on plain fabric.",
+  "Keep the exact framing, margins, gray background, silhouette, garment position and camera angle. Do not recenter or reshape the garment.",
+  "Copy every logo, letter, print, embroidery, neck label, tag, seam, button and zipper unchanged. Never redraw or complete blurry or partial marks.",
+  "Do NOT repair, hide or soften stains, holes, pilling, fading, tears, loose threads or other visible wear. Check the hems, cuffs and collar carefully.",
+  "When a feature may be damage or a logo, leave the whole area untouched, wrinkles included.",
   "Return only the edited image.",
 ].join(" ");
+
+const PROTECT_PROMPT = "Locate every logo, print, embroidery, letter, label and tag, including tiny or blurry marks. Also locate every sign of wear: faint stains, discoloration, holes, snags, scuffs, fading, pilling, loose threads and cracked prints. Check the collar, cuffs and hems. Include ambiguous marks to preserve them. Return a box_2d [ymin, xmin, ymax, xmax] normalized from 0 to 1000 per area. Use an empty items array only if no protected feature is visible.";
+const coordinate = z.number().int().min(0).max(1000);
+const boxSchema = z.tuple([coordinate, coordinate, coordinate, coordinate])
+  .refine(([y0, x0, y1, x1]) => y1 > y0 && x1 > x0);
+const protectionSchema = z.object({ items: z.array(z.object({ box_2d: boxSchema })) });
 
 /**
  * The REST response shape of the Interactions API is not pinned down in the docs
@@ -34,6 +35,7 @@ export const IRON_PROMPT = [
 export function findImagePayload(node: unknown, depth = 0): { data: string; mime: string } | null {
   if (!node || typeof node !== "object" || depth > 8) return null;
   const obj = node as Record<string, unknown>;
+  if (obj.thought === true || obj.type === "thought") return null;
   const looksLikeImage =
     typeof obj.data === "string" &&
     obj.data.length > 200 &&
@@ -50,37 +52,77 @@ export function geminiProvider(
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1",
   fetchImpl: typeof fetch = fetch,
-): RetouchProvider {
+): ProtectedRetouchProvider {
+  const request = async (path: string, body: object, revision?: string): Promise<unknown> => {
+    if (!apiKey) throw new RetouchError("GEMINI_API_KEY no está configurada", 501);
+    const res = await fetchImpl(`${API}/${path}`, {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": apiKey,
+        "Content-Type": "application/json",
+        ...(revision ? { "Api-Revision": revision } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new RetouchError(`Gemini devolvió un error (${res.status})`, res.status);
+    return res.json();
+  };
+
   return {
     name: "gemini",
     async iron(input: RetouchImage): Promise<RetouchImage> {
-      if (!apiKey) throw new RetouchError("GEMINI_API_KEY no está configurada", 501);
-
-      const res = await fetchImpl(ENDPOINT, {
-        method: "POST",
-        headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          input: [
-            { type: "text", text: IRON_PROMPT },
-            { type: "image", mime_type: input.mime, data: Buffer.from(input.bytes).toString("base64") },
-          ],
-        }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-
-      const text = await res.text();
-      if (!res.ok) throw new RetouchError(`Gemini ${res.status}: ${text.slice(0, 300)}`, res.status);
-
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new RetouchError("Gemini devolvió una respuesta que no es JSON", 502);
-      }
+      const json = await request("interactions", {
+        model,
+        store: false,
+        input: [
+          { type: "text", text: IRON_PROMPT },
+          { type: "image", mime_type: input.mime, data: Buffer.from(input.bytes).toString("base64") },
+        ],
+        response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: "2K" },
+      }, "2026-05-20");
       const image = findImagePayload(json);
       if (!image) throw new RetouchError("Gemini no devolvió una imagen (¿bloqueada por seguridad?)", 502);
       return { bytes: new Uint8Array(Buffer.from(image.data, "base64")), mime: image.mime };
+    },
+    async protect(input) {
+      const detector = process.env.GEMINI_IRON_DETECTOR_MODEL || "gemini-3.5-flash-lite";
+      const json = await request(`models/${encodeURIComponent(detector)}:generateContent`, {
+        contents: [{
+          parts: [
+            { inlineData: { mimeType: input.mime, data: Buffer.from(input.bytes).toString("base64") } },
+            { text: PROTECT_PROMPT },
+          ],
+        }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: {
+            type: "object",
+            properties: {
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: { box_2d: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4 } },
+                  required: ["box_2d"],
+                },
+              },
+            },
+            required: ["items"],
+          },
+          maxOutputTokens: 2000,
+        },
+      });
+      const output = z.object({
+        candidates: z.array(z.object({
+          finishReason: z.literal("STOP"),
+          content: z.object({ parts: z.array(z.object({ text: z.string(), thought: z.boolean().optional() })) }),
+        })).min(1),
+      }).parse(json);
+      const body = output.candidates[0].content.parts.filter((part) => !part.thought).map((part) => part.text).join("");
+      const boxes = protectionSchema.safeParse(JSON.parse(body));
+      if (!boxes.success) throw new RetouchError("No se pudieron verificar las zonas que hay que proteger", 502);
+      return boxes.data.items.map((item) => item.box_2d);
     },
   };
 }

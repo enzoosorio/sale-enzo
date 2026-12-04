@@ -40,6 +40,7 @@ describe("geminiProvider", () => {
     expect(body.model).toBe("test-model");
     expect(body.input[0].text).toBe(IRON_PROMPT);
     expect(body.input[1]).toMatchObject({ type: "image", mime_type: "image/jpeg", data: Buffer.from(input.bytes).toString("base64") });
+    expect(body).toMatchObject({ store: false, response_format: { aspect_ratio: "1:1", image_size: "2K" } });
   });
 
   it("tells the model not to hide real wear", () => {
@@ -52,6 +53,20 @@ describe("geminiProvider", () => {
     await expect(geminiProvider("k", "m", http as unknown as typeof fetch).iron(input)).rejects.toMatchObject({ status: 429 });
     const none = vi.fn().mockResolvedValue(json({ steps: [{ content: [{ type: "text", text: "no" }] }] }));
     await expect(geminiProvider("k", "m", none as unknown as typeof fetch).iron(input)).rejects.toBeInstanceOf(RetouchError);
+  });
+
+  it("uses only valid protection boxes from a completed detector response", async () => {
+    const detector = (finishReason: string, box_2d: number[]) =>
+      json({ candidates: [{ finishReason, content: { parts: [{ text: JSON.stringify({ items: [{ box_2d }] }) }] } }] });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(detector("STOP", [10, 20, 200, 300]))
+      .mockResolvedValueOnce(detector("MAX_TOKENS", [10, 20, 200, 300]))
+      .mockResolvedValueOnce(detector("STOP", [10, 20, 9, 300]));
+    const provider = geminiProvider("key", "test-model", fetchImpl);
+
+    await expect(provider.protect(input)).resolves.toEqual([[10, 20, 200, 300]]);
+    await expect(provider.protect(input)).rejects.toThrow();
+    await expect(provider.protect(input)).rejects.toBeInstanceOf(RetouchError);
   });
 });
 
