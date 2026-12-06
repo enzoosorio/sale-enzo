@@ -79,8 +79,8 @@ describe("capture queue", () => {
     return { ...runner, visible, onRefresh };
   }
 
-  it.each<ShotRole>(["back", "detail"])("enables analysis after uploading front and %s, with no processing on the device", async (second) => {
-    jobs = [job("front"), job(second)];
+  it("enables analysis after uploading front and detail, with no processing on the device", async () => {
+    jobs = [job("front"), job("detail")];
     const { visible } = start();
 
     await vi.waitFor(() => expect(jobs).toEqual([]));
@@ -95,7 +95,8 @@ describe("capture queue", () => {
     }));
   });
 
-  it("does not enable analysis until the second original is stored", async () => {
+  it("does not enable analysis until the detail original is stored", async () => {
+    jobs = [job("front"), job("detail")];
     const blocked = Promise.withResolvers<Response>();
     put.mockResolvedValueOnce(new Response(null)).mockReturnValueOnce(blocked.promise);
     const { visible } = start();

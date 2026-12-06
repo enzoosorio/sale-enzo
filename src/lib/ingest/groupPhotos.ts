@@ -96,8 +96,8 @@ export function groupPhotos(input: readonly ManifestPhoto[]) {
     best.group.photos.push(photo);
   }
   for (const group of groups) {
-    if (!group.photos.some((photo) => photo.description?.view === "back" || photo.description?.view === "detail")) {
-      group.doubts.push("Falta espalda o detalle para el análisis.");
+    if (!group.photos.some((photo) => photo.description?.view === "detail")) {
+      group.doubts.push("Falta una foto de detalle para el análisis.");
     }
   }
   return { groups, unassigned };

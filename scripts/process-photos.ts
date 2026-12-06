@@ -10,10 +10,11 @@ import { compareCutouts } from "./photos/cutout-comparison";
 import { CUTOUT_ENGINES, loadCutoutEngine, sourceBytes, type EngineName } from "./photos/local-tools";
 import { openPhotoQueue } from "./photos/queue";
 
-const usage = `npm run photos:process -- --engine green|birefnet|imgly [--watch] [--limit 25]
+const usage = `npm run photos:process -- [--engine birefnet|green|imgly] [--watch] [--limit 25]
 npm run photos:process -- --dry-run [--limit 25]
 npm run photos:process -- --compare <carpeta> --output <carpeta-nueva>
 npm run photos:process -- --sample <foto> --engine <motor> --output <archivo.webp>
+Motor predeterminado: birefnet (BiRefNet Lite).
 Opciones de ruta: --env-file <ruta> --tools-dir <ruta>`;
 
 async function main() {
@@ -31,8 +32,8 @@ async function main() {
   }
   const limit = Number(values.limit);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new Error("Usa --limit entre 1 y 500.");
-  const name = values.engine as EngineName | undefined;
-  if (name && !CUTOUT_ENGINES.includes(name)) throw new Error("Motor de recorte desconocido.");
+  const name = (values.engine ?? "birefnet") as EngineName;
+  if (!CUTOUT_ENGINES.includes(name)) throw new Error("Motor de recorte desconocido.");
   if ((values.compare || values.sample) && (!values.output || values.watch || values["dry-run"] || (values.compare && values.sample))) {
     throw new Error("Usa --compare o --sample por separado y especifica --output.");
   }
@@ -44,8 +45,7 @@ async function main() {
     if (!await compareCutouts(resolve(values.compare), resolve(values.output!), toolsDir)) process.exitCode = 1;
     return;
   }
-  if (!values["dry-run"] && !name) throw new Error("Selecciona el motor con --engine.");
-  if (values.sample && name) {
+  if (values.sample) {
     const bytes = await sourceBytes(await readFile(values.sample), values.sample, toolsDir);
     const result = await makeLocalRenditions(bytes, "front", await loadCutoutEngine(name, toolsDir));
     await writeFile(values.output!, result.full, { flag: "wx" });
@@ -57,7 +57,7 @@ async function main() {
 
   const envPath = values["env-file"] ? [resolve(values["env-file"])] : [join(mainRoot, ".env.local"), join(mainRoot, ".env")];
   config({ path: envPath, quiet: true });
-  const cutout = name && !values["dry-run"] ? await loadCutoutEngine(name, toolsDir) : null;
+  const cutout = values["dry-run"] ? null : await loadCutoutEngine(name, toolsDir);
   const queue = await openPhotoQueue(!!cutout);
   const stop = new AbortController();
   const onInterrupt = () => stop.abort();

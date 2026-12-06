@@ -4,35 +4,32 @@ export interface PhotoSlot {
   role: ShotRole;
   label: string;
   hint: string;
-  /** `required`: always needed. `either`: one of these is needed besides the required ones. */
-  need: "required" | "either" | "optional";
+  need: "required" | "optional";
 }
 
 /**
- * Photo slots shown in the capture wizard. The minimum is the front plus either
- * the back or a detail (MIN_DONE_IMAGES photos); the rest help the buyer.
+ * Photo slots shown in the capture wizard. Analysis requires front and detail.
  */
 export const PHOTO_SLOTS: readonly PhotoSlot[] = [
   { role: "front", label: "Frente", hint: "Prenda completa, de frente. Define el color.", need: "required" },
-  { role: "back", label: "Espalda", hint: "Prenda completa, por detrás.", need: "either" },
+  { role: "back", label: "Espalda", hint: "Útil si hay algo que mostrar por detrás.", need: "optional" },
   { role: "label", label: "Etiqueta", hint: "Talla y composición.", need: "optional" },
-  { role: "detail", label: "Detalle", hint: "Logo, estampado o tela.", need: "either" },
+  { role: "detail", label: "Detalle", hint: "Logo, estampado o tela.", need: "required" },
   { role: "defect", label: "Defecto", hint: "Cualquier marca o desgaste.", need: "optional" },
   { role: "extra", label: "Otra", hint: "Lo que quieras mostrar.", need: "optional" },
 ];
 
 export const EXTRA_SLOT = PHOTO_SLOTS[PHOTO_SLOTS.length - 1];
-/** Slots that count towards the minimum: front, back and detail. */
-export const MAIN_SLOTS = PHOTO_SLOTS.filter((s) => s.need !== "optional");
+export const MAIN_SLOTS = PHOTO_SLOTS.filter((s) => s.need === "required");
 export const OPTIONAL_SLOTS = PHOTO_SLOTS.filter((s) => s.need === "optional");
 
 /** What the owner still has to upload before the analysis can run; shared by the button and the server. */
-export const ORIGINALS_HINT = "Sube la foto de frente y la de espalda o detalle para analizar";
+export const ORIGINALS_HINT = "Sube una foto de frente y una de detalle para analizar";
 
-/** Vision uses uploaded originals, even while their renditions are pending: front plus back or detail. */
+/** Analysis uses uploaded originals while their renditions are pending. */
 export function hasRequiredOriginals(images: readonly { shot_role: ShotRole | null; original_key: string | null }[]): boolean {
   const uploaded = new Set(images.filter((image) => !!image.original_key).map((image) => image.shot_role));
-  return uploaded.has("front") && (uploaded.has("back") || uploaded.has("detail"));
+  return MAIN_SLOTS.every(({ role }) => uploaded.has(role));
 }
 
 export const slotLabel = (role: ShotRole): string => PHOTO_SLOTS.find((s) => s.role === role)?.label ?? role;

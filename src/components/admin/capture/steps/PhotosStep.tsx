@@ -114,7 +114,7 @@ export function PhotosStep({ draft, locked, queue, retouch, ironEnabled, onChang
     <div className={`space-y-10 ${pending ? "opacity-70 transition-opacity" : ""}`}>
       <Section
         title="Fotos"
-        subtitle="Para analizar bastan la de frente y la de espalda o detalle. Toca una foto para verla, moverla o eliminarla."
+        subtitle="Para analizar, sube una foto de frente y una de detalle. Toca una foto para verla, moverla o eliminarla."
       >
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           {MAIN_SLOTS.map((slot) => (

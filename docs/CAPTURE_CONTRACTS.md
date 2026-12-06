@@ -20,7 +20,7 @@ Quien sube hace solo esto: reserva la fila (`reserveDraftImage`), sube el origin
 
 "Sin procesar" = tiene `original_key` y `status` distinto de `done` (`isUnprocessed`, en `src/lib/capture/photoState.ts`). Esas fotos se muestran con su original, no se envían a la tienda y **bloquean la publicación**: nunca se descartan en silencio.
 
-"Analizar con IA" solo necesita originales: frente y además espalda o detalle (`hasRequiredOriginals`).
+"Analizar con IA" requiere los originales de frente y detalle (`hasRequiredOriginals`). La espalda es opcional y se incluye en el análisis si está subida.
 
 ## 2. Reglas del procesador
 
@@ -77,10 +77,10 @@ Antes de procesar la cola, aplica las dos migraciones locales de fotos (`2026120
 
 ```sh
 npm run photos:process -- --dry-run
-npm run photos:process -- --engine green --watch
+npm run photos:process -- --watch
 ```
 
-Sustituye `green` por el motor que elijas después de la comparación. El modo normal toma hasta 25 pendientes por ejecución, configurable con `--limit`. `--watch` repite la consulta cada cinco segundos y se detiene con Ctrl+C después de la foto en curso. En PowerShell, usa `npm.cmd run photos:process --% -- --dry-run` para pasar argumentos. `--sample <foto> --engine <motor> --output <archivo.webp>` saca un recorte suelto que el laboratorio de planchado puede usar como entrada.
+El procesador usa BiRefNet Lite por defecto. Puedes elegir otro motor con `--engine`. El modo normal toma hasta 25 pendientes por ejecución, configurable con `--limit`. `--watch` repite la consulta cada cinco segundos y se detiene con Ctrl+C después de la foto en curso. En PowerShell, usa `npm.cmd run photos:process --% -- --dry-run` para pasar argumentos. `--sample <foto> --output <archivo.webp>` saca un recorte suelto para el laboratorio de planchado.
 
 ### Volver a pendiente
 

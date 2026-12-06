@@ -33,6 +33,16 @@ describe("photo grouping", () => {
     expect(draft.groups.every((group) => group.doubts.some((note) => note.includes(back.originalName)))).toBe(true);
   });
 
+  it("asks for a detail even when the front and back are grouped", () => {
+    const front = photo(1, "front");
+    const back = photo(2, "back");
+    const draft = groupPhotos([front, back]);
+    expect(draft.groups[0]).toMatchObject({
+      photos: [front, back],
+      doubts: ["Falta una foto de detalle para el análisis."],
+    });
+  });
+
   it("keeps incompatible brands and unclassified photos visible", () => {
     const front = photo(1, "front", { brand: "Adidas" });
     const back = photo(2, "back", { brand: "Nike" });
@@ -40,6 +50,6 @@ describe("photo grouping", () => {
     const draft = groupPhotos([front, back, corrupt]);
     expect(draft.unassigned.get(back)).toMatch(/rasgos/);
     expect(draft.unassigned.get(corrupt)).toBe("Archivo dañado.");
-    expect(draft.groups[0].doubts).toContain("Falta espalda o detalle para el análisis.");
+    expect(draft.groups[0].doubts).toContain("Falta una foto de detalle para el análisis.");
   });
 });

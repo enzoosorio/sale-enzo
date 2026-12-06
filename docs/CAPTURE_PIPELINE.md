@@ -27,13 +27,13 @@ Todo lo que la IA propone se guarda en el **borrador** (`staging.product_drafts`
 ## 2. Paso a paso
 
 ### 2.1 Fotos (en tu teléfono o PC)
-- Casillas con nombre: **Frente**, **Espalda** y **Detalle** (para analizar: frente y además espalda o detalle), **Etiqueta**, **Defecto**, **Otra** (`src/lib/capture/photoSlots.ts`).
+- **Frente** y **Detalle** son las fotos mínimas para el análisis. **Espalda**, **Etiqueta**, **Defecto** y **Otra** son opcionales (`src/lib/capture/photoSlots.ts`).
 - El borrador se crea al primer dato real (primera foto o primer campo). Cada campo se guarda solo al escribirlo, y queda marcado como **tuyo** (`field_source = "user"`).
 - Cada foto entra a una cola persistente en el navegador (sobrevive a recargas y a cambiar de paso). Una a la vez: reserva su posición, pide la URL firmada a `/api/admin/r2/presign`, sube el **original sin tocar** al bucket privado y guarda `original_key`.
 - El teléfono no descarga ni ejecuta ningún modelo. La foto queda **pendiente** hasta que la procese la PC: ver [CAPTURE_CONTRACTS.md](CAPTURE_CONTRACTS.md).
 
 ### 2.2 "Analizar con IA" (`/api/admin/analyze-photos`)
-- Es la burbuja **IA**, abajo a la derecha en todos los pasos; no corre sola. Se activa cuando están subidos los originales de frente y de espalda o detalle, sin esperar recortes.
+- Es la burbuja **IA**, abajo a la derecha en todos los pasos. Se activa cuando están subidos los originales de frente y detalle, aunque el recorte siga pendiente.
 - Modelo: `OPENAI_VISION_MODEL` (por defecto `gpt-6-luna`), esfuerzo de razonamiento `low`, salida JSON estricta.
 - Qué ve el modelo: los **originales** (URL firmada de 5 min; `detail: high` para frente y etiqueta, `auto` el resto), el rol de cada foto, las pistas del dueño ("front primero") y el estado actual del formulario.
 - Contexto cerrado: taxonomía de categorías, lista de marcas, y un catálogo reducido (hasta 60 productos parecidos al nombre/marca que ya hayas escrito).
