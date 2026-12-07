@@ -12,6 +12,7 @@ import type { FieldTone } from "@/components/admin/staging/fields";
 import { blankDraft, isSaved } from "@/lib/capture/blankDraft";
 import { hasRequiredOriginals, isSingleSlot, ORIGINALS_HINT } from "@/lib/capture/photoSlots";
 import { isUnprocessed } from "@/lib/capture/photoState";
+import { driveImportSource, IMPORT_INCOMPLETE } from "@/lib/ingest/importSource";
 import { parseStep, stepOfField, stepStatus, WIZARD_STEPS, type StepKey, type StepStatus } from "@/lib/capture/wizardSteps";
 import { CONFIDENCE, legacyConfidenceKey, LEGACY_UNCERTAIN_BELOW, unconfirmedFields } from "@/lib/catalog/confidence";
 import { MIN_DONE_IMAGES, type DraftFields } from "@/lib/catalog/schema";
@@ -246,11 +247,13 @@ export function CaptureWizard({ draft: initial, context, ironEnabled }: Props) {
       : draft.images.some(isUnprocessed)
         ? "Esperando a la PC"
         : null;
-  const canPublish = !locked && blocking.length === 0 && doneImages >= MIN_DONE_IMAGES && !photoBlock;
+  const importIncomplete = driveImportSource(draft.source_row)?.complete === false;
+  const canPublish = !locked && !importIncomplete && blocking.length === 0 && doneImages >= MIN_DONE_IMAGES && !photoBlock;
   // The color arrives with the processed front photo, so while photos are pending it isn't the owner's to fill.
   const ownBlocking = photoBlock ? blocking.filter((key) => key !== "main_color_hex") : blocking;
-  const blockedLabel =
-    draft.missing_fields.length === 0 && unconfirmed.length > 0
+  const blockedLabel = importIncomplete
+    ? "Importación incompleta"
+    : draft.missing_fields.length === 0 && unconfirmed.length > 0
       ? "Confirma lo sugerido para publicar"
       : ownBlocking.length === 0 && photoBlock
         ? photoBlock
@@ -307,6 +310,9 @@ export function CaptureWizard({ draft: initial, context, ironEnabled }: Props) {
       <div className="relative min-h-0 flex-1">
         <div ref={scrollRef} className="h-full overflow-y-auto">
           <div ref={contentRef} className="mx-auto w-full max-w-xl px-5 pb-36 pt-8">
+            {importIncomplete && !locked && (step === "photos" || step === "review") && (
+              <p className="mb-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{IMPORT_INCOMPLETE}</p>
+            )}
             {step === "photos" && (
               <PhotosStep draft={draft} locked={locked} queue={queue} retouch={retouch} ironEnabled={ironEnabled} onChange={refreshDraft} />
             )}

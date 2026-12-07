@@ -21,6 +21,7 @@
     "photos:process": "node --conditions=react-server --import tsx scripts/process-photos.ts",
     "iron:lab": "tsx scripts/iron-lab/server.ts",
     "ingest:prepare": "tsx scripts/ingest/prepare.ts",
+    "ingest:import": "node --conditions=react-server --import tsx scripts/ingest/import.ts",
     "test:db": "supabase test db --local",
     "test:race": "bash scripts/test-checkout-race.sh"
   },

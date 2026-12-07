@@ -20,4 +20,19 @@ Cuando estén registradas las descripciones, ejecuta el mismo comando con `--gro
 
 Para corregir un grupo, mueve los archivos entre carpetas. Para corregir un rol, usa `front.jpg`, `back.jpg`, `detail.jpg`, `label.jpg` o `defect.jpg`. Vuelve a ejecutar el comando inicial para actualizar la hoja y el manifest según las ubicaciones actuales. Los cambios manuales se conservan.
 
-La salida de preparación queda en el disco local. La importación de carpetas confirmadas a revisión es el paso S5.
+## Importar a revisión
+
+Revisa las carpetas en `prendas/` y ejecuta la previsualización. Usa el nombre del lote o una ruta absoluta.
+
+```sh
+npm run ingest:import -- fotos-diciembre --dry-run --limit 3
+```
+
+La previsualización imprime el borrador propuesto, el nombre sugerido, los roles y el tratamiento de cada foto. Necesita frente y detalle para habilitar el análisis. Las fotos en `sin-asignar/` se quedan en disco. Una foto con nombre libre dentro de una prenda sigue en esa prenda, con la casilla sin asignar.
+
+Cuando hayas confirmado las carpetas y el entorno de destino, usa `--apply` con la misma selección. Puedes seleccionar carpetas concretas repitiendo `--folder <carpeta>`. El comando lee las credenciales R2 y la cuenta de administrador del procesador S2. Usa `--env-file <ruta>` para cargar el archivo del entorno de prueba. En PowerShell puedes usar `npm.cmd run ingest:import --% -- fotos-diciembre --dry-run --limit 3`.
+
+- **Subida.** Cada carpeta crea un borrador en **Por revisar**. Las fotos quedan en el bucket privado de originales y pendientes en la cola de S2. Ejecuta `npm run photos:process` en el mismo entorno para procesarlas con BiRefNet Lite.
+- **Análisis.** Agrega `--analyze` a `--apply` para analizar los borradores que ya tienen frente y detalle. Usa el mismo análisis del Admin y puede generar cargos de OpenAI. Un borrador sin el detalle queda en revisión.
+- **Reintentos.** Ejecuta el mismo comando para retomar una subida incompleta. La huella del conjunto de archivos evita duplicar el borrador y se conservan los originales ya registrados. Los nombres y posiciones asignados en la primera reserva se conservan en los reintentos. Cambiar el conjunto de archivos genera otra huella.
+- **Revisión.** Abre `/admin/staging`. El nombre de respaldo se ofrece para aceptar en el paso **Producto**. La publicación requiere que se registren todos los originales y que se procese la cola.

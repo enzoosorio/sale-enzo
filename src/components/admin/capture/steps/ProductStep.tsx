@@ -4,6 +4,7 @@ import { use, useMemo } from "react";
 import { Section, SelectField } from "@/components/admin/staging/fields";
 import { aiFieldProps } from "@/lib/capture/aiField";
 import { provisionalName } from "@/lib/catalog/provisionalName";
+import { driveImportSource } from "@/lib/ingest/importSource";
 import type { MatchKind } from "@/lib/catalog/schema";
 import { Disclosure, TextField } from "../controls";
 import { TitleVerifier } from "../TitleVerifier";
@@ -30,7 +31,7 @@ export function ProductStep({ draft, locked, tone, save, set, context }: StepPro
         subcategoryName: subcategories.find((s) => s.id === draft.subcategory_id)?.name,
         brand: draft.brand,
         colorHex: draft.main_color_hex,
-      });
+      }) ?? driveImportSource(draft.source_row)?.suggestedName ?? null;
 
   const productOptions = catalog.map((p) => ({
     value: p.ref,

@@ -21,6 +21,7 @@ export default async function StagingPage({ searchParams }: { searchParams: Prom
   const ready = drafts.filter(
     (d) =>
       d.status !== "published" &&
+      !d.import_incomplete &&
       d.missing_fields.length === 0 &&
       d.unconfirmed.length === 0 &&
       d.done_images >= MIN_DONE_IMAGES &&

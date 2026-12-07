@@ -24,7 +24,8 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
 
   const thumb = mediaUrl(d.main_web_key);
   const complete =
-    d.missing_fields.length === 0 && d.unconfirmed.length === 0 && d.done_images >= MIN_DONE_IMAGES && d.unprocessed_images === 0;
+    !d.import_incomplete && d.missing_fields.length === 0 && d.unconfirmed.length === 0 &&
+    d.done_images >= MIN_DONE_IMAGES && d.unprocessed_images === 0;
   const href = `/admin/staging/${d.id}`;
   const label = d.name ?? d.sku;
 
@@ -102,10 +103,11 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
               <Badge tone="gray">Descartado</Badge>
             ) : complete ? (
               <Badge tone="green">Listo</Badge>
-            ) : d.is_empty ? (
+            ) : d.is_empty && !d.import_incomplete ? (
               <Badge tone="gray">Vacío</Badge>
             ) : (
               <>
+                {d.import_incomplete && <Badge tone="red">Importación incompleta</Badge>}
                 {d.unprocessed_images > 0 && <Badge tone="gray">{d.unprocessed_images} por procesar</Badge>}
                 {d.done_images + d.unprocessed_images < MIN_DONE_IMAGES && (
                   <Badge tone="red">

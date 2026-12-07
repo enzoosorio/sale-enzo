@@ -8,6 +8,7 @@ import { unconfirmedFields } from "@/lib/catalog/confidence";
 import { computeMissingFields, conditionLabel, DEFAULT_GENDER, EMPTY_DRAFT_FIELDS, MIN_DONE_IMAGES, type DraftFields } from "@/lib/catalog/schema";
 import { generateRagForProduct, linkVariantTags, resolveTagIds, slugify } from "@/lib/catalog/productWrites";
 import { publicUrl } from "@/lib/r2";
+import { driveImportSource, IMPORT_INCOMPLETE } from "@/lib/ingest/importSource";
 import { getDraft, staging } from "@/lib/staging/db";
 import { orderedDoneImages, publicVariantMetadata, shippedKeys } from "@/lib/staging/draftToPreview";
 import { getOrCreateColorCluster, processSecondaryColors } from "@/utils/colors/clustering";
@@ -38,6 +39,7 @@ export async function validateForPublish(draft: DraftWithImages): Promise<{ miss
   // Publishing now would leave these photos out for good.
   const waiting = draft.images.filter(isUnprocessed).length;
   if (waiting) blockers.push(`Hay fotos sin procesar (${waiting}): espera a la PC o elimínalas`);
+  if (driveImportSource(draft.source_row)?.complete === false) blockers.push(IMPORT_INCOMPLETE);
   const unsure = unconfirmedFields(draft);
   if (unsure.length) blockers.push(`Confirma lo sugerido por la IA: ${fieldLabels(unsure)}`);
   if (draft.status === "published") blockers.push("Ya está publicado");

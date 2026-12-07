@@ -64,12 +64,15 @@ export function provisionalName(input: {
   subcategoryName: string | null | undefined;
   brand: string | null | undefined;
   colorHex: string | null | undefined;
+  photo?: { garmentType?: string; mainColor?: string };
 }): string | null {
-  const type = garmentType(input.subcategoryName);
+  const photoType = input.photo?.garmentType?.trim().slice(0, 80);
+  const type = garmentType(input.subcategoryName)
+    || (photoType ? photoType[0].toUpperCase() + photoType.slice(1) : input.photo ? "Prenda" : null);
   const brand = input.brand?.trim() || null;
-  const color = basicColorName(input.colorHex);
+  const color = basicColorName(input.colorHex) ?? input.photo?.mainColor?.trim().slice(0, 40);
   // The type alone ("Polo") names nothing.
   if (!type || (!brand && !color)) return null;
-  const agreed = color && /a$/i.test(type) ? (FEMININE[color] ?? color) : color;
+  const agreed = color && /^\S+a(?:\s|$)/i.test(type) ? (FEMININE[color as Color] ?? color) : color;
   return [type, brand, agreed].filter(Boolean).join(" ");
 }

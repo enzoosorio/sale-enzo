@@ -17,6 +17,7 @@ import { unconfirmedFields } from "@/lib/catalog/confidence";
 import { provisionalName } from "@/lib/catalog/provisionalName";
 import { isSingleSlot, roleRank } from "@/lib/capture/photoSlots";
 import { isUnprocessed, needsReprocessing, photoTreatment, REPROCESS_PATCH, STALE_PROCESSING_MS } from "@/lib/capture/photoState";
+import { driveImportSource } from "@/lib/ingest/importSource";
 import { shippedKeys } from "@/lib/staging/draftToPreview";
 import { getDraft, staging } from "@/lib/staging/db";
 import { deleteObjects } from "@/lib/r2";
@@ -474,6 +475,7 @@ export interface DraftListItem {
   done_images: number;
   /** Photos with a stored original that still wait for (or failed) processing */
   unprocessed_images: number;
+  import_incomplete: boolean;
   /** Nothing captured yet: no photos and no basic fields */
   is_empty: boolean;
   /** Required fields with an AI suggestion nobody has confirmed */
@@ -498,7 +500,7 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   let query = staging()
     .from("product_drafts")
     .select(
-      "id, sku, status, source, name, brand, size, price, match_kind, subcategory_id, main_color_hex, field_source, field_confidence, missing_fields, updated_at, images:draft_images(original_key, cutout_key, cutout_web_key, ironed_status, ironed_key, ironed_web_key, is_main, status, shot_role, position)",
+      "id, sku, status, source, source_row, name, brand, size, price, match_kind, subcategory_id, main_color_hex, field_source, field_confidence, missing_fields, updated_at, images:draft_images(original_key, cutout_key, cutout_web_key, ironed_status, ironed_key, ironed_web_key, is_main, status, shot_role, position)",
     )
     .order("updated_at", { ascending: false });
 
@@ -509,8 +511,8 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   const { data, error } = await query;
   if (error) return { success: false, error: error.message };
 
-  type Row = Omit<DraftListItem, "main_web_key" | "photo_keys" | "done_images" | "unprocessed_images" | "is_empty" | "unconfirmed" | "suggested_name"> &
-    Pick<DraftRow, "main_color_hex" | "field_source" | "field_confidence"> & {
+  type Row = Omit<DraftListItem, "main_web_key" | "photo_keys" | "done_images" | "unprocessed_images" | "import_incomplete" | "is_empty" | "unconfirmed" | "suggested_name"> &
+    Pick<DraftRow, "main_color_hex" | "field_source" | "field_confidence" | "source_row"> & {
     images: Pick<
       DraftImageRow,
       | "original_key"
@@ -529,7 +531,8 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
   const categoryName = await categoryNames(rows.filter((r) => !r.name).map((r) => r.subcategory_id));
   return {
     success: true,
-    data: rows.map(({ images, main_color_hex, field_source, field_confidence, ...d }) => {
+    data: rows.map(({ images, main_color_hex, field_source, field_confidence, source_row, ...d }) => {
+      const importSource = driveImportSource(source_row);
       const finished = images
         .filter((i) => i.status === "done" && i.cutout_web_key)
         .sort(
@@ -543,12 +546,14 @@ export async function listDrafts(filters: { status?: string; subcategory?: strin
         photo_keys: finished.map((i) => shippedKeys(i).web as string),
         done_images: finished.length,
         unprocessed_images: images.filter(isUnprocessed).length,
+        import_incomplete: importSource?.complete === false,
         is_empty: images.length === 0 && !d.name && !d.brand && !d.size && d.price === null,
         missing_fields: withoutRetiredRequirements(d.missing_fields),
         unconfirmed: unconfirmedFields({ field_source, field_confidence }),
         suggested_name: d.name
           ? null
-          : provisionalName({ subcategoryName: categoryName.get(d.subcategory_id ?? ""), brand: d.brand, colorHex: main_color_hex }),
+          : provisionalName({ subcategoryName: categoryName.get(d.subcategory_id ?? ""), brand: d.brand, colorHex: main_color_hex })
+            ?? importSource?.suggestedName ?? null,
       };
     }),
   };
