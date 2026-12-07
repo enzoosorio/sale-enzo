@@ -1,36 +1,21 @@
-import { createClient } from "@supabase/supabase-js";
 import { computeMissingFields } from "@/lib/catalog/schema";
 import { makeLocalRenditions, type CutoutEngine } from "@/lib/capture/localRenditions";
 import { STALE_PROCESSING_MS } from "@/lib/capture/photoState";
 import { deleteObjects, getObjectBytes, putObject } from "@/lib/r2";
 import type { DraftRow } from "@/types/staging";
 import type { LocalPhotoJobIO, PendingPhoto } from "@/lib/capture/localPhotoJob";
+import { openPhotoAdmin, requirePhotoEnv } from "./admin";
 import { sourceBytes } from "./local-tools";
-
-function env(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Falta ${name}.`);
-  return value;
-}
 
 export async function openPhotoQueue(write: boolean) {
   if (write) {
     for (const key of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_ORIGINALS", "R2_BUCKET_MEDIA"]) {
-      env(key);
+      requirePhotoEnv(key);
     }
   }
-  const client = createClient(env("NEXT_PUBLIC_SUPABASE_URL"), env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"), {
-    auth: { persistSession: false },
-  });
+  const client = await openPhotoAdmin();
   const db = client.schema("staging");
   try {
-    const { error } = await client.auth.signInWithPassword({
-      email: env("PHOTOS_ADMIN_EMAIL"),
-      password: env("PHOTOS_ADMIN_PASSWORD"),
-    });
-    if (error) throw new Error(`No se pudo iniciar sesión como administrador. ${error.message}`);
-    const admin = await client.rpc("is_admin");
-    if (admin.error || admin.data !== true) throw new Error("La cuenta no tiene acceso a los borradores.");
     if (write) {
       // A null draft cannot match a row. Check both the migration and access
       // before claiming jobs, so an incomplete rollout leaves the queue alone.
