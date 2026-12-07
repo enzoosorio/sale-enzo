@@ -15,6 +15,10 @@ const common = (left: string[], right: string[]) => {
 const same = (left: string | null, right: string | null) => !!left && !!right
   && !!normalized(left) && normalized(left) === normalized(right);
 const conflict = (left: string | null, right: string | null) => !!left && !!right && !same(left, right);
+const isGeneralType = (specific: string, general: string) => {
+  const generalType = normalized(general);
+  return !!generalType && normalized(specific).startsWith(`${generalType} `);
+};
 
 function captureTime(photo: ManifestPhoto) {
   if (photo.capturedLocal) return Date.parse(photo.capturedLocal + "Z");
@@ -36,11 +40,16 @@ function matchScore(anchorPhoto: ManifestPhoto, photo: ManifestPhoto, positions:
   const text = common(anchor.visibleText, candidate.visibleText);
   const feature = common(anchor.features, candidate.features);
   const color = same(anchor.mainColor, candidate.mainColor);
-  const type = same(anchor.garmentType, candidate.garmentType);
   const brand = same(anchor.brand, candidate.brand);
   const distance = Math.abs(positions.get(anchorPhoto)! - positions.get(photo)!);
   const seconds = Math.abs(captureTime(anchorPhoto) - captureTime(photo)) / 1000;
   const near = distance <= 2 && (!Number.isFinite(seconds) || seconds <= 45);
+  // Close-ups often omit garment attributes such as sleeve length. Use the broader
+  // type only when brand, color, and capture order also support the match.
+  const generalDetail = candidate.view === "detail" && brand && color
+    && distance <= 2 && (!Number.isFinite(seconds) || seconds <= 120)
+    && isGeneralType(anchor.garmentType, candidate.garmentType);
+  const type = same(anchor.garmentType, candidate.garmentType) || generalDetail;
   const sharedEvidence = text || feature || (type && color && (candidate.view === "back" || brand));
   if (!sharedEvidence) return 0;
   return (text ? 6 : 0) + (feature ? 4 : 0) + (color ? 2 : 0) + (type ? 2 : 0) + (brand ? 2 : 0) + (near ? 2 : 0);

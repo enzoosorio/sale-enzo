@@ -23,6 +23,42 @@ describe("photo grouping", () => {
     expect(draft.unassigned.size).toBe(0);
   });
 
+  it("attaches a nearby detail described with a broader garment type when its brand and color agree", () => {
+    const front = photo(1, "front", { garmentType: "camiseta de manga larga", brand: "Nike", mainColor: "blanco" });
+    const detail = {
+      ...photo(3, "detail", { garmentType: "camiseta", brand: "Nike", mainColor: "blanco" }),
+      capturedAt: "2026-12-03T16:56:41Z",
+    };
+    const otherFront = photo(4, "front", {
+      garmentType: "camiseta de manga larga", brand: "The North Face", mainColor: "gris",
+    });
+    const draft = groupPhotos([otherFront, detail, front]);
+    expect(draft.groups.find((group) => group.anchor === front)?.photos).toEqual([front, detail]);
+    expect(draft.unassigned.size).toBe(0);
+  });
+
+  it("keeps a broader detail ambiguous between similar fronts", () => {
+    const description = { garmentType: "camiseta de manga larga", brand: "Nike", mainColor: "blanco" };
+    const first = photo(1, "front", description);
+    const detail = photo(2, "detail", { ...description, garmentType: "camiseta" });
+    const second = photo(3, "front", description);
+    const draft = groupPhotos([first, detail, second]);
+    expect(draft.groups.map((group) => group.photos)).toEqual([[first], [second]]);
+    expect(draft.unassigned.get(detail)).toMatch(/gemelas/);
+  });
+
+  it("leaves a broader detail outside the capture window unassigned", () => {
+    const description = { garmentType: "camiseta de manga larga", brand: "Nike", mainColor: "blanco" };
+    const front = photo(1, "front", description);
+    const detail = {
+      ...photo(2, "detail", { ...description, garmentType: "camiseta" }),
+      capturedAt: "2026-12-03T16:57:02Z",
+    };
+    const draft = groupPhotos([front, detail]);
+    expect(draft.groups[0].photos).toEqual([front]);
+    expect(draft.unassigned.get(detail)).toMatch(/rasgos/);
+  });
+
   it("leaves a tied back unassigned when nearby fronts share all known evidence", () => {
     const first = photo(1, "front");
     const back = photo(2, "back");
