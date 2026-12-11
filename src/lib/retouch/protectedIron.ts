@@ -6,6 +6,14 @@ const GUIDE_SIDE = 1280;
 const GUIDE_MARGIN = 64;
 const BACKGROUND = { r: 128, g: 128, b: 128 };
 const MAX_INPUT_PIXELS = 4096 ** 2;
+// Segmentation masks leave the inside of a garment at 240-254, not exactly 255.
+const SOLID_ALPHA = 240;
+// The guide may only lift shadows. Darkening, or skipping the core of a deep
+// fold while its surroundings brighten, paints spots that look like stains.
+const MAX_LIFT = 1.8;
+// Beyond these the guide changed a color or a sharp mark: keep the original.
+const MAX_CHROMA_CHANGE = 0.16;
+const MAX_DETAIL = 70;
 
 export async function prepareIronInput(cutout: Uint8Array) {
   const image = sharp(cutout, { limitInputPixels: MAX_INPUT_PIXELS });
@@ -77,8 +85,8 @@ function luminance(rgb: Buffer, length: number) {
 function protectionMask(pixels: Buffer, width: number, height: number, boxes: ProtectionBox[], pad: number) {
   const mask = Buffer.alloc(width * height);
   for (let i = 0; i < mask.length; i++) {
-    // Protect the original alpha, hairline edges and pixels beyond the cutout.
-    if (pixels[i * 4 + 3] !== 255 || i % width === 0 || i % width === width - 1 || i < width || i >= mask.length - width) {
+    // Protect soft edges, hairline borders and pixels beyond the cutout.
+    if (pixels[i * 4 + 3] < SOLID_ALPHA || i % width === 0 || i % width === width - 1 || i < width || i >= mask.length - width) {
       mask[i] = 255;
     }
   }
@@ -127,14 +135,14 @@ export async function applyProtectedIron(cutout: Uint8Array, guide: Uint8Array, 
     const chromaChange = Math.abs(beforeColor[j] / beforeSum - afterColor[j] / afterSum) +
       Math.abs(beforeColor[j + 1] / beforeSum - afterColor[j + 1] / afterSum);
     const detail = Math.max(Math.abs(beforeLuma[i] - beforeDetail[i]), Math.abs(afterLuma[i] - afterDetail[i]));
-    if (chromaChange > 0.08 || detail > 34 || Math.abs(gain[i] - exposure[i]) > 55) protectedPixels[i] = 255;
+    if (chromaChange > MAX_CHROMA_CHANGE || detail > MAX_DETAIL) protectedPixels[i] = 255;
   }
   const feather = await grayBlur(protectedPixels, width, height, 7 * scale);
 
   for (let i = 0; i < length; i++) {
     if (protectedPixels[i]) continue;
     const keep = Math.min(1, feather[i] * 5 / 255);
-    const localGain = Math.max(0.78, Math.min(1.28, gain[i] / Math.max(1, exposure[i])));
+    const localGain = Math.max(1, Math.min(MAX_LIFT, gain[i] / Math.max(1, exposure[i])));
     const amount = 1 + (localGain - 1) * (1 - keep);
     const offset = i * 4;
     // Cap the gain for the entire pixel to preserve RGB ratios in bright fabric.
