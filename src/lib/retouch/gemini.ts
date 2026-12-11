@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { z } from "zod";
 import { RetouchError, type ProtectedRetouchProvider, type RetouchImage } from "./types";
 
@@ -10,7 +11,11 @@ import { RetouchError, type ProtectedRetouchProvider, type RetouchImage } from "
  * a Gemini app subscription does not include it.
  */
 const API = "https://generativelanguage.googleapis.com/v1beta";
-const TIMEOUT_MS = 55_000;
+const DETECT_TIMEOUT_MS = 55_000;
+// A 2K edit usually takes 20-30 s but has passed 55 s. There is no automatic
+// retry: a request that timed out can still be billed.
+const IMAGE_TIMEOUT_MS = 120_000;
+const ASPECT_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
 
 export const IRON_PROMPT = [
   "This is a documentary photo of a second-hand garment. Soften only the shadow of creases on plain fabric.",
@@ -48,13 +53,23 @@ export function findImagePayload(node: unknown, depth = 0): { data: string; mime
   return null;
 }
 
+/** Ask for the input's own shape: any other one makes the model zoom or crop the garment. */
+async function closestAspectRatio(bytes: Uint8Array) {
+  const { width, height } = await sharp(bytes).metadata();
+  const distance = (ratio: string) => {
+    const [w, h] = ratio.split(":").map(Number);
+    return Math.abs(Math.log((w / h) / (width / height)));
+  };
+  return ASPECT_RATIOS.reduce((best, ratio) => (distance(ratio) < distance(best) ? ratio : best));
+}
+
 export function geminiProvider(
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1",
   fetchImpl: typeof fetch = fetch,
   prompt = IRON_PROMPT,
 ): ProtectedRetouchProvider {
-  const request = async (path: string, body: object, revision?: string): Promise<unknown> => {
+  const request = async (path: string, body: object, timeoutMs: number, revision?: string): Promise<unknown> => {
     if (!apiKey) throw new RetouchError("GEMINI_API_KEY no está configurada", 501);
     const res = await fetchImpl(`${API}/${path}`, {
       method: "POST",
@@ -64,7 +79,7 @@ export function geminiProvider(
         ...(revision ? { "Api-Revision": revision } : {}),
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new RetouchError(`Gemini devolvió un error (${res.status})`, res.status);
     return res.json();
@@ -80,8 +95,13 @@ export function geminiProvider(
           { type: "text", text: prompt },
           { type: "image", mime_type: input.mime, data: Buffer.from(input.bytes).toString("base64") },
         ],
-        response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: "2K" },
-      }, "2026-05-20");
+        response_format: {
+          type: "image",
+          mime_type: "image/jpeg",
+          aspect_ratio: await closestAspectRatio(input.bytes),
+          image_size: "2K",
+        },
+      }, IMAGE_TIMEOUT_MS, "2026-05-20");
       const image = findImagePayload(json);
       if (!image) throw new RetouchError("Gemini no devolvió una imagen (¿bloqueada por seguridad?)", 502);
       return { bytes: new Uint8Array(Buffer.from(image.data, "base64")), mime: image.mime };
@@ -113,7 +133,7 @@ export function geminiProvider(
           },
           maxOutputTokens: 2000,
         },
-      });
+      }, DETECT_TIMEOUT_MS);
       const output = z.object({
         candidates: z.array(z.object({
           finishReason: z.literal("STOP"),

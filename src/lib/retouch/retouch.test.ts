@@ -1,9 +1,14 @@
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { findImagePayload, geminiProvider, IRON_PROMPT } from "./gemini";
 import { photoroomProvider } from "./photoroom";
 import { RetouchError } from "./types";
 
-const input = { bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg" };
+const photo = async (width: number, height: number) => ({
+  bytes: new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#888888" } }).jpeg().toBuffer()),
+  mime: "image/jpeg",
+});
+const input = await photo(64, 64);
 const b64 = Buffer.from("x".repeat(300)).toString("base64");
 
 const json = (body: unknown, status = 200) =>
@@ -41,6 +46,17 @@ describe("geminiProvider", () => {
     expect(body.input[0].text).toBe(IRON_PROMPT);
     expect(body.input[1]).toMatchObject({ type: "image", mime_type: "image/jpeg", data: Buffer.from(input.bytes).toString("base64") });
     expect(body).toMatchObject({ store: false, response_format: { aspect_ratio: "1:1", image_size: "2K" } });
+  });
+
+  it("asks for the shape of the input so the model does not reframe the garment", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => json({ steps: [{ content: [{ type: "image", data: b64 }] }] }));
+    const provider = geminiProvider("key", "test-model", fetchImpl);
+    const shapes = [[1176, 1568, "3:4"], [1568, 1176, "4:3"], [1525, 1590, "1:1"]] as const;
+
+    for (const [width, height] of shapes) await provider.iron(await photo(width, height));
+
+    expect(fetchImpl.mock.calls.map(([, init]) => JSON.parse(init!.body as string).response_format.aspect_ratio))
+      .toEqual(shapes.map(([, , ratio]) => ratio));
   });
 
   it("tells the model not to hide real wear", () => {

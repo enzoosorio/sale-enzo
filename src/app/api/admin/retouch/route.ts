@@ -13,7 +13,8 @@ import { imageKey } from "@/lib/storage/keys";
 import type { DraftImageRow } from "@/types/staging";
 
 export const runtime = "nodejs";
-export const maxDuration = 150;
+// Detection (55 s) and generation (120 s) run one after the other.
+export const maxDuration = 200;
 
 const BodySchema = z.object({ draftId: z.uuid(), imageId: z.uuid() });
 
