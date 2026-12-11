@@ -196,7 +196,12 @@ const SOFT_MAX_ALPHA = 245;
  * the failures that used to be saved as successes: an empty mask, a model that
  * removed nothing, a lost garment, leftover blobs and ghosted masks.
  */
-export function assessCutout(data: Uint8ClampedArray, width: number, height: number): CutoutQuality {
+export function assessCutout(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  { closeUp = false }: { closeUp?: boolean } = {},
+): CutoutQuality {
   const total = width * height;
   const solid = new Uint8Array(total);
   let solidCount = 0;
@@ -274,7 +279,8 @@ export function assessCutout(data: Uint8ClampedArray, width: number, height: num
   else if (coverage < 0.06) flag("suspect", "tiny");
   if (coverage >= 0.985) flag("failed", "nothing_removed");
   else if (coverage > 0.92) flag("suspect", "mostly_kept");
-  if (edgeTouch >= 3 && coverage > 0.8) flag("suspect", "touches_edges");
+  // A close-up fills the frame by design, so touching the edges says nothing there.
+  if (!closeUp && edgeTouch >= 3 && coverage > 0.8) flag("suspect", "touches_edges");
   if (strayShare > 0.08) flag("suspect", "fragmented");
   if (softAlphaRatio > 0.25) flag("suspect", "soft_mask");
 

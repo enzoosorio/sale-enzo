@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { alphaBoundingBox, assessCutout, backdropShare, betterVerdict, dominantColors, fillEnclosedHoles, fitWithin } from "./imageOps";
 
 describe("close-up helpers", () => {
+  it("ignores edge contact for close-ups only", () => {
+    const w = 20;
+    const data = new Uint8ClampedArray(w * w * 4);
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) if (x < 17) data[(y * w + x) * 4 + 3] = 255;
+    expect(assessCutout(data, w, w).reasons).toContain("touches_edges");
+    expect(assessCutout(data, w, w, { closeUp: true }).reasons).not.toContain("touches_edges");
+  });
+
   const px = (rgba: number[][]) => new Uint8ClampedArray(rgba.flat());
 
   it("measures the green backdrop share, ignoring cloth and grey", () => {

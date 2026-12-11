@@ -27,7 +27,7 @@ export async function encodeServerCutout(png: ArrayBuffer, options: CutoutOption
   const raw = sharp(data, { raw: { width, height, channels: 4 } });
   const scan = await raw.clone().resize(512, 512, { fit: "inside", withoutEnlargement: true })
     .toBuffer({ resolveWithObject: true });
-  const quality = assessCutout(new Uint8ClampedArray(scan.data), scan.info.width, scan.info.height);
+  const quality = assessCutout(new Uint8ClampedArray(scan.data), scan.info.width, scan.info.height, { closeUp: options.keepFrame });
   const whole = { x: 0, y: 0, width, height };
   const box = options.keepFrame ? whole : (alphaBoundingBox(new Uint8ClampedArray(data), width, height) ?? whole);
   const cropped = raw.extract({ left: box.x, top: box.y, width: box.width, height: box.height });
