@@ -39,7 +39,7 @@ Lo decide el rol (`photoTreatment`):
 | Rol | Tratamiento |
 |---|---|
 | `front`, `back`, `extra`, sin asignar | **Recorte**: quitar fondo y recortar a la prenda |
-| `detail`, `label`, `defect` | **Solo web**: nunca se recortan ni se planchan |
+| `detail`, `label`, `defect` | **Nunca se planchan ni se recortan al contorno.** Si el fondo verde ocupa ≥ 12 % del encuadre se quita el fondo conservando el encuadre completo (huecos internos de la máscara se rellenan con los píxeles originales; `bg_provider = local`; máscara dudosa → `needs_review`). Si no se ve fondo, o el recorte falla, se publica el encuadre tal cual (`bg_provider = null`). |
 
 **Salida de un recorte:** `prepareCutoutInput` → modelo → `encodeServerCutout` (`src/lib/capture/serverCutout.ts`). Se guardan sus `fields` (`width`, `height`, `bytes_cutout`, `bytes_web`, `dominant_colors`, `cutout_quality`, `needs_review`), `cutout_key`, `cutout_web_key`, `bg_provider = 'local'`, `status = 'done'`, `error = null`.
 

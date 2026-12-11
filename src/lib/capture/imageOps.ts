@@ -97,6 +97,60 @@ export function dominantColors(data: Uint8ClampedArray, k = 4, iterations = 12, 
 }
 
 // ---------------------------------------------------------------------------
+// Close-ups: is the backdrop visible, and did the mask punch holes in the subject?
+// ---------------------------------------------------------------------------
+
+/** Share of the frame covered by saturated green (the capture backdrop), 0-1. */
+export function backdropShare(data: Uint8ClampedArray): number {
+  const total = data.length / 4;
+  if (total === 0) return 0;
+  let green = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (g > 80 && g > r * 1.3 && g > b * 1.3) green++;
+  }
+  return green / total;
+}
+
+/**
+ * Makes opaque every transparent pixel the backdrop can't reach: holes inside
+ * the subject (a letter's counter, a patch of logo the model dropped). With
+ * `rgb` (3 channels, same size) the original colour is restored there.
+ * Mutates `data` and returns how many pixels it recovered.
+ */
+export function fillEnclosedHoles(data: Uint8ClampedArray, width: number, height: number, rgb?: Uint8Array): number {
+  const total = width * height;
+  const outside = new Uint8Array(total);
+  const stack = new Int32Array(total);
+  let top = 0;
+  const push = (p: number) => {
+    if (data[p * 4 + 3] <= SOLID_ALPHA && !outside[p]) { outside[p] = 1; stack[top++] = p; }
+  };
+  for (let x = 0; x < width; x++) { push(x); push((height - 1) * width + x); }
+  for (let y = 0; y < height; y++) { push(y * width); push(y * width + width - 1); }
+  while (top > 0) {
+    const p = stack[--top];
+    const x = p % width;
+    if (x > 0) push(p - 1);
+    if (x < width - 1) push(p + 1);
+    if (p >= width) push(p - width);
+    if (p < total - width) push(p + width);
+  }
+  let filled = 0;
+  for (let p = 0; p < total; p++) {
+    if (outside[p] || data[p * 4 + 3] === 255) continue;
+    if (rgb) {
+      data[p * 4] = rgb[p * 3];
+      data[p * 4 + 1] = rgb[p * 3 + 1];
+      data[p * 4 + 2] = rgb[p * 3 + 2];
+    }
+    data[p * 4 + 3] = 255;
+    filled++;
+  }
+  return filled;
+}
+
+// ---------------------------------------------------------------------------
 // Cutout quality gate
 // ---------------------------------------------------------------------------
 

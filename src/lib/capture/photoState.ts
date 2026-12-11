@@ -13,7 +13,11 @@ import type { DraftImageRow } from "@/types/staging";
 /** `cutout`: background removed and cropped. `web-only`: full frame, only optimized for the web. */
 export type PhotoTreatment = "cutout" | "web-only";
 
-/** Close-ups where the framing is the point: a logo, a label or a defect is never cut out. */
+/**
+ * Close-ups where the framing is the point: a logo, a label or a defect is never
+ * cropped or ironed. The processor still removes a visible green backdrop (keeping
+ * the frame) and ships the plain frame when there is none; `bg_provider` tells which.
+ */
 const WEB_ONLY_ROLES: readonly ShotRole[] = ["detail", "label", "defect"];
 
 /** Unassigned photos are treated as garment shots. */
@@ -64,5 +68,7 @@ export function needsReprocessing(
   // In flight: the processor picked a treatment from the old role.
   if (image.status === "processing") return photoTreatment(image.shot_role) !== next;
   if (image.status !== "done") return false;
-  return (image.bg_provider ? "cutout" : "web-only") !== next;
+  // A close-up may carry a cutout (backdrop visible) or not; either way it was made for close-up
+  // framing, so only the role class matters. A garment shot is always a tight cutout.
+  return photoTreatment(image.shot_role) !== next;
 }
