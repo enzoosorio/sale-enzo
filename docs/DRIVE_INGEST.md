@@ -18,6 +18,15 @@ Con la autorización para usar OpenAI, pasa `--describe 5` para empezar con hast
 
 Cuando estén registradas las descripciones, ejecuta el mismo comando con `--group`. Las propuestas quedan en `prendas/NNN-nombre/`. Las fotos ambiguas y las que tuvieron errores quedan en `sin-asignar/`. La hoja indica coincidencias dudosas y prendas a las que les falta la foto de detalle que exige el análisis.
 
+El agrupado supone que **cada prenda se fotografía de corrido, empezando por el frente**:
+
+- Cada foto se une al frente anterior si pasaron como máximo 120 segundos desde la última foto de esa prenda.
+- No se une si la descripción lo contradice: otra marca, otra clase de prenda (arriba, abajo, medias) o un color cálido frente a uno frío. Los primeros planos cambian el tono, así que gris, azul o negro no cuentan como contradicción.
+- Una foto que rompe el orden solo se asigna si los rasgos señalan una única prenda. Si no, queda en `sin-asignar/`.
+- Una espalda lisa o una etiqueta descrita como "frente" se queda con la prenda anterior, con un aviso en la hoja.
+
+El agrupado se aplica una sola vez por lote. Las descripciones ya guardadas no se vuelven a pedir.
+
 Para corregir un grupo, mueve los archivos entre carpetas. Para corregir un rol, usa `front.jpg`, `back.jpg`, `detail.jpg`, `label.jpg` o `defect.jpg`. Vuelve a ejecutar el comando inicial para actualizar la hoja y el manifest según las ubicaciones actuales. Los cambios manuales se conservan.
 
 ## Importar a revisión
