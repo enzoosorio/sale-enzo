@@ -19,4 +19,12 @@ npm.cmd run iron:lab -- --live --budget-usd <tope> --image-usd <generacion> --de
 
 Cuando hay un recorte, junto a cada resultado quedan la imagen que devolvió Gemini (`.guide.jpg`) y, en modo protegido, las zonas detectadas (`.boxes.json`), para ajustar la mezcla sin volver a pagar.
 
+## Cómo plancha el modo protegido
+
+Gemini devuelve una foto planchada (la guía), pero no se usa su tela. `src/lib/retouch/lightGain.ts` compara la guía con el recorte y mide cuánta luz sobra o falta en cada arruga (una banda de unos 4 px, mucho más ancha que la trama). Ese factor suave multiplica los píxeles **originales**, igual en rojo, verde y azul. Por eso la trama, el color y el desgaste son los de la foto y no aparecen parches.
+
+No se toca nada en estas zonas: las cajas que detectó el modelo (logos, texto, manchas, huecos), un margen junto a la silueta, los bordes semitransparentes y donde la guía cambió el color de la tela. Un píxel nunca gana ni pierde más de ×1,8 / ×0,55 de luz. Los tests están en `src/lib/retouch/protectedIron.test.ts`.
+
+Límites: lo que el detector no vea solo lo protegen la regla de color y ese tope, de modo que un hueco que Gemini borrara se aclararía, pero no desaparecería. Las arrugas muy profundas se atenúan, no se eliminan. Se validó con cinco prendas de la tanda 2. Las fotos de más de 9 millones de píxeles se rechazan.
+
 Cada foto protegida reserva el costo de una generación más una detección. Los cargos reservados se mantienen cuando una ejecución falla o se interrumpe. El tope limita el gasto estimado en el laboratorio. Consulta el cargo real en Gemini. Los resultados reales se guardan en `ingest/iron-lab/real/`.

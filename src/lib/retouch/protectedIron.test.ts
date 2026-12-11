@@ -17,8 +17,8 @@ async function garment(interiorAlpha = 255) {
       const foreground = x > 12 && x < width - 12 && y > 12 && y < height - 12;
       const color = 147 - shadow - (mark < 0 ? 0 : 12 + mark * 24);
       original.set([color, color - 12, color - 18, foreground ? (x === 13 ? 160 : interiorAlpha) : 0], i * 4);
-      // The guide removed all three marks and inserted a colored stripe.
-      guide.set(x >= 190 && x < 201 ? [150, 65, 65] : [147, 135, 129], i * 3);
+      // The guide removed all three marks and painted a wide stripe of another color.
+      guide.set(x >= 190 && x < 220 ? [150, 65, 65] : [147, 135, 129], i * 3);
     }
   }
   return {
@@ -27,6 +27,14 @@ async function garment(interiorAlpha = 255) {
     original,
   };
 }
+
+const png = (data: Buffer, channels: 3 | 4) => sharp(data, { raw: { width, height, channels } }).png().toBuffer();
+
+/** Deterministic grain in [-1, 1]: the same (x, y) and seed always give the same value. */
+const grain = (x: number, y: number, seed: number) => {
+  const n = Math.sin(x * 12.9898 + y * 78.233 + seed * 37.719) * 43758.5453;
+  return (n - Math.floor(n)) * 2 - 1;
+};
 
 describe("protected ironing", () => {
   // BiRefNet leaves the inside of a garment just under fully opaque.
@@ -37,7 +45,8 @@ describe("protected ironing", () => {
     ]);
     const result = await applyProtectedIron(cutout, guide, boxes);
     const pixelAt = (data: Buffer, x: number, y: number) => data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4);
-    for (const [x, y] of [...protectedPoints, [5, 5], [13, 90], [196, 90]]) {
+    // Marks, the transparent frame, a soft edge and a color the guide invented stay byte for byte.
+    for (const [x, y] of [...protectedPoints, [5, 5], [13, 90], [205, 90]]) {
       expect(pixelAt(result.pixels, x, y)).toEqual(pixelAt(original, x, y));
     }
     expect(pixelAt(result.pixels, 260, 90)[0]).toBeGreaterThan(pixelAt(original, 260, 90)[0] + 5);
@@ -49,26 +58,72 @@ describe("protected ironing", () => {
     expect(pixelAt(decoded.data, 106, 90)).toEqual(pixelAt(original, 106, 90));
   });
 
-  it("never paints a dark spot: it lifts the core of a deep fold and ignores darkening in the guide", async () => {
+  it("keeps the weave of the photo and changes only its light", async () => {
     const original = Buffer.alloc(width * height * 4);
     const guide = Buffer.alloc(width * height * 3);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const i = y * width + x;
-        const fold = Math.round(75 * Math.exp(-((x - 110) ** 2) / 450));
-        original.set([150 - fold, 150 - fold, 150 - fold, 255], i * 4);
-        // The guide flattened the fold, and shaded an area that was evenly lit.
-        const shade = Math.abs(x - 260) < 30 ? 40 : 0;
-        guide.set([150 - shade, 150 - shade, 150 - shade], i * 3);
+        const fold = 60 * Math.exp(-((x - 180) ** 2) / 200);
+        // Threads about 3 px wide, so the weave is a little coarser than the model's finest correction.
+        const weave = 14 * grain(Math.floor(x / 3), Math.floor(y / 3), 1);
+        const base = 150 - fold + weave;
+        original.set([base, base * 0.9, base * 0.8, 255], (y * width + x) * 4);
+        // The model ironed the fold away and drew its own, different grain.
+        const own = 150 + 14 * grain(Math.floor(x / 3), Math.floor(y / 3), 2);
+        guide.set([own, own * 0.9, own * 0.8], (y * width + x) * 3);
       }
     }
-    const cutout = await sharp(original, { raw: { width, height, channels: 4 } }).png().toBuffer();
-    const flat = await sharp(guide, { raw: { width, height, channels: 3 } }).png().toBuffer();
+    const { pixels } = await applyProtectedIron(await png(original, 4), await png(guide, 3), []);
+    const at = (data: Buffer, x: number, y: number, c = 0) => data[(y * width + x) * 4 + c];
 
-    const { pixels } = await applyProtectedIron(cutout, flat, []);
+    // The fold is lifted.
+    expect(at(pixels, 180, 90)).toBeGreaterThan(at(original, 180, 90) + 15);
 
-    expect(pixels[(90 * width + 110) * 4]).toBeGreaterThan(original[(90 * width + 110) * 4] + 20);
-    expect(pixels.every((value, i) => value >= original[i])).toBe(true);
+    // The grain is the photo's: its fine detail correlates with the original and has the same strength.
+    const fine = (data: Buffer, x: number, y: number) => {
+      let sum = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) sum += at(data, x + dx, y + dy);
+      return at(data, x, y) - sum / 25;
+    };
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let y = 40; y < 140; y++) for (let x = 60; x < 300; x++) {
+      const a = fine(original, x, y), b = fine(pixels, x, y);
+      sxy += a * b; sxx += a * a; syy += b * b;
+    }
+    expect(sxy / Math.sqrt(sxx * syy)).toBeGreaterThan(0.98);
+    expect(Math.sqrt(syy / sxx)).toBeGreaterThan(0.97);
+
+    // Only light changed: red, green and blue are multiplied by the same factor.
+    let compared = 0;
+    for (let i = 0; i < width * height; i++) {
+      const o = i * 4;
+      if (original[o] < 80 || original[o + 2] < 80) continue;
+      const ratios = [0, 1, 2].map((c) => pixels[o + c] / original[o + c]);
+      expect(Math.max(...ratios) - Math.min(...ratios)).toBeLessThan(0.025);
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(width * height / 2);
+  });
+
+  it("limits how much light one pixel can gain or lose, whatever the guide shows", async () => {
+    const original = Buffer.alloc(width * height * 4);
+    const guide = Buffer.alloc(width * height * 3);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        original.set([100, 100, 100, 255], (y * width + x) * 4);
+        const bright = Math.abs(x - 120) < 25 && Math.abs(y - 90) < 25;
+        const dark = Math.abs(x - 240) < 25 && Math.abs(y - 90) < 25;
+        const value = bright ? 255 : dark ? 10 : 100;
+        guide.set([value, value, value], (y * width + x) * 3);
+      }
+    }
+    const { pixels } = await applyProtectedIron(await png(original, 4), await png(guide, 3), []);
+    expect(pixels[(90 * width + 120) * 4]).toBeGreaterThan(100);
+    expect(pixels[(90 * width + 240) * 4]).toBeLessThan(100);
+    for (let i = 0; i < width * height; i++) {
+      expect(pixels[i * 4]).toBeLessThanOrEqual(Math.round(100 * Math.exp(0.6)));
+      expect(pixels[i * 4]).toBeGreaterThanOrEqual(Math.round(100 * Math.exp(-0.6)));
+    }
   });
 
   it("maps the padded model framing back to the same cutout and rejects a mismatched guide", async () => {
