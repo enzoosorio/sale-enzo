@@ -74,7 +74,8 @@ function createProvider(version: Version, live: boolean): ProtectedRetouchProvid
   };
 }
 
-async function renderRun(bytes: Buffer, run: Run, version: Version, provider: ProtectedRetouchProvider) {
+/** `keep` is a path prefix for what Gemini returned, so the compositor can be retuned without paying again. */
+async function renderRun(bytes: Buffer, run: Run, version: Version, provider: ProtectedRetouchProvider, keep: string) {
   if (run.source === "original") {
     const original = await prepareEvaluationIronInput(bytes);
     const edited = await provider.iron({ bytes: original, mime: "image/jpeg" });
@@ -83,7 +84,9 @@ async function renderRun(bytes: Buffer, run: Run, version: Version, provider: Pr
 
   const input = await prepareIronInput(bytes);
   const boxes = version.mode === "protected" ? await provider.protect(input) : null;
+  if (boxes) await writeFile(`${keep}.boxes.json`, JSON.stringify(boxes));
   const edited = await provider.iron(input);
+  await writeFile(`${keep}.guide.jpg`, edited.bytes);
   const aligned = await extractIronGuide(edited.bytes, input);
   if (!boxes) return sharp(aligned).webp({ lossless: true }).toBuffer();
 
@@ -143,7 +146,7 @@ export function createLab(store: Store, billing: Billing) {
     try {
       if (!billing.live && /^falla(?:[ ._-]|$)/i.test(name)) throw new Error("Falla simulada.");
       const bytes = await readFile(assetPath(`${run.photoId}.${run.source}.webp`));
-      const result = await renderRun(bytes, run, version, createProvider(version, billing.live));
+      const result = await renderRun(bytes, run, version, createProvider(version, billing.live), join(store.directory, run.id));
       await writeFile(assetPath(`${run.id}.result.webp`), result);
     } catch (failure) {
       error = failure instanceof Error ? failure.message : "Falló el planchado.";

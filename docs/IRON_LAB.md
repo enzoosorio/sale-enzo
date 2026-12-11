@@ -17,4 +17,6 @@ Usa `--live` solo cuando tengas la clave y hayas decidido el presupuesto. La cla
 npm.cmd run iron:lab -- --live --budget-usd <tope> --image-usd <generacion> --detection-usd <deteccion>
 ```
 
+Cuando hay un recorte, junto a cada resultado quedan la imagen que devolvió Gemini (`.guide.jpg`) y, en modo protegido, las zonas detectadas (`.boxes.json`), para ajustar la mezcla sin volver a pagar.
+
 Cada foto protegida reserva el costo de una generación más una detección. Los cargos reservados se mantienen cuando una ejecución falla o se interrumpe. El tope limita el gasto estimado en el laboratorio. Consulta el cargo real en Gemini. Los resultados reales se guardan en `ingest/iron-lab/real/`.
