@@ -3,6 +3,7 @@ import { link, mkdir, readFile, realpath, stat, unlink, writeFile } from "node:f
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { config } from "dotenv";
+import { completeBrands } from "@/lib/ingest/brand";
 import { BATCH_NAME_PATTERN, INGEST_ROOT } from "@/lib/ingest/manifest";
 import { arrangeBatch, updatePaths } from "./arrange";
 import { describeBatch } from "./describe";
@@ -91,6 +92,8 @@ async function main() {
         const count = await describeBatch(root, manifest, layout, describeLimit);
         console.log(`${count} solicitudes de visión registradas.`);
       }
+      const filled = completeBrands(manifest.photos);
+      if (filled) console.log(`${filled} marcas completadas a partir del texto leído en la foto.`);
       if (values.group) {
         await arrangeBatch(root, manifest, layout);
       }
