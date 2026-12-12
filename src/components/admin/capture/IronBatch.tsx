@@ -42,12 +42,15 @@ export function IronBatch({
   locked,
   onOpen,
   onChange,
+  decideFn = decideIroned,
 }: {
   images: DraftImageRow[];
   retouch: PhotoRetouch;
   locked: boolean;
   onOpen: (imageId: string) => void;
   onChange: () => void;
+  /** Replaceable so the grid can be exercised without the database. */
+  decideFn?: typeof decideIroned;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -72,7 +75,7 @@ export function IronBatch({
 
   const decide = (image: DraftImageRow, decision: "accepted" | "rejected") =>
     startDecide(async () => {
-      const result = await decideIroned(image.id, image.ironed_version, decision);
+      const result = await decideFn(image.id, image.ironed_version, decision);
       setErrors((prev) => {
         const next = { ...prev };
         if (result.success) delete next[image.id];
