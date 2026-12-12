@@ -25,6 +25,15 @@ Gemini devuelve una foto planchada (la guía), pero no se usa su tela. `src/lib/
 
 No se toca nada en estas zonas: las cajas que detectó el modelo (logos, texto, manchas, huecos), un margen junto a la silueta, los bordes semitransparentes y donde la guía cambió el color de la tela. Un píxel nunca gana ni pierde más de ×1,8 / ×0,55 de luz. Los tests están en `src/lib/retouch/protectedIron.test.ts`.
 
-Límites: lo que el detector no vea solo lo protegen la regla de color y ese tope, de modo que un hueco que Gemini borrara se aclararía, pero no desaparecería. Las arrugas muy profundas se atenúan, no se eliminan. Se validó con cinco prendas de la tanda 2. Las fotos de más de 9 millones de píxeles se rechazan.
+Límites: lo que el detector no vea solo lo protegen la regla de color y ese tope, de modo que un hueco que Gemini borrara se aclararía, pero no desaparecería. Las arrugas muy profundas se atenúan, no se eliminan. Se validó con cinco prendas de la tanda 2 y cuatro más reservadas (1639, 1600, 1588, 1675): logos, bordes y zonas detectadas quedaron idénticos. En tela roja muy saturada (1588) los pliegues grandes pueden dejar líneas rojo oscuro, porque H solo mueve luz y no corrige el color de la sombra. Las fotos de más de 9 millones de píxeles se rechazan.
+
+### Dos intensidades
+
+`applyProtectedIron` acepta `strength`:
+
+- `standard` (por defecto): la H validada, con el tope ×1,8 / ×0,55.
+- `strong`: el reintento para una foto que no convenció. Permite hasta ×2,7 / ×0,37, confía más en el color de la guía y llega más cerca de la silueta. Las cajas detectadas, la transparencia, los bordes suaves y el marco siguen intactos (hay tests), pero **la regla de color es más laxa**: una mancha que Gemini hubiera repintado y que el detector no viera se corrige con más facilidad. Por eso es una opción manual que el dueño revisa, no el valor por defecto. En 1588 deja los pliegues rojos más vivos que `standard`.
+
+La ruta `POST /api/admin/retouch` acepta `strength` (`standard` o `strong`, por defecto `standard`). No hay interfaz todavía: la conectará S6. El planchado directo de Gemini (modos `current` y `revised` del laboratorio) sigue solo en el laboratorio, porque su imagen no trae transparencia y cambia logos y textos pequeños (adidas «SPORTSWEAR», The North Face).
 
 Cada foto protegida reserva el costo de una generación más una detección. Los cargos reservados se mantienen cuando una ejecución falla o se interrumpe. El tope limita el gasto estimado en el laboratorio. Consulta el cargo real en Gemini. Los resultados reales se guardan en `ingest/iron-lab/real/`.

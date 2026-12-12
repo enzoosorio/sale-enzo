@@ -126,6 +126,50 @@ describe("protected ironing", () => {
     }
   });
 
+  describe("strong retry", () => {
+    const extremes = async () => {
+      const original = Buffer.alloc(width * height * 4);
+      const guide = Buffer.alloc(width * height * 3);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          original.set([100, 100, 100, 255], (y * width + x) * 4);
+          const bright = Math.abs(x - 120) < 25 && Math.abs(y - 90) < 25;
+          const dark = Math.abs(x - 240) < 25 && Math.abs(y - 90) < 25;
+          const value = bright ? 255 : dark ? 10 : 100;
+          guide.set([value, value, value], (y * width + x) * 3);
+        }
+      }
+      return { cutout: await png(original, 4), guide: await png(guide, 3) };
+    };
+
+    it("dares more light than the standard ironing, within its own limit", async () => {
+      const { cutout, guide } = await extremes();
+      const standard = await applyProtectedIron(cutout, guide, []);
+      const strong = await applyProtectedIron(cutout, guide, [], "strong");
+      const bright = (data: Buffer) => data[(90 * width + 120) * 4];
+      const dark = (data: Buffer) => data[(90 * width + 240) * 4];
+      expect(bright(strong.pixels)).toBeGreaterThan(bright(standard.pixels));
+      expect(dark(strong.pixels)).toBeLessThan(dark(standard.pixels));
+      for (let i = 0; i < width * height; i++) {
+        expect(strong.pixels[i * 4]).toBeLessThanOrEqual(255);
+        expect(strong.pixels[i * 4]).toBeGreaterThanOrEqual(Math.round(100 * Math.exp(-1)));
+      }
+    });
+
+    it("still preserves detected marks, transparency, the frame and soft edges", async () => {
+      const { cutout, guide, original } = await garment(252);
+      const boxes = protectedPoints.map(([x, y]): [number, number, number, number] => [
+        (y - 5) / height * 1000, (x - 8) / width * 1000, (y + 5) / height * 1000, (x + 8) / width * 1000,
+      ]);
+      const { pixels } = await applyProtectedIron(cutout, guide, boxes, "strong");
+      const pixelAt = (data: Buffer, x: number, y: number) => data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4);
+      for (const [x, y] of [...protectedPoints, [5, 5], [13, 90]]) {
+        expect(pixelAt(pixels, x, y)).toEqual(pixelAt(original, x, y));
+      }
+      expect(pixels.filter((_, i) => i % 4 === 3)).toEqual(original.filter((_, i) => i % 4 === 3));
+    });
+  });
+
   it("maps the padded model framing back to the same cutout and rejects a mismatched guide", async () => {
     const { cutout, guide } = await garment();
     const input = await prepareIronInput(cutout);

@@ -1,6 +1,8 @@
 import sharp from "sharp";
 import { dominantColors } from "@/lib/capture/imageOps";
-import { lightGain } from "./lightGain";
+import { lightGain, type IronStrength } from "./lightGain";
+
+export type { IronStrength } from "./lightGain";
 import type { ProtectionBox } from "./types";
 
 const GUIDE_SIDE = 1280;
@@ -63,14 +65,15 @@ export function boxesInCutout(boxes: ProtectionBox[], input: IronInput): Protect
 /**
  * Build a rendition from the cutout's own pixels. The guide only decides how much light each wrinkle
  * adds or removes (see lightGain), so weave, color, wear and alpha are the photo's. Pixels inside
- * detected boxes, on soft edges and beyond the cutout are never changed.
+ * detected boxes, on soft edges and beyond the cutout are never changed. `strength` picks how hard the
+ * guide may push: "standard" by default, "strong" for a retry (the same protections apply).
  */
-export async function applyProtectedIron(cutout: Uint8Array, guide: Uint8Array, boxes: ProtectionBox[]) {
+export async function applyProtectedIron(cutout: Uint8Array, guide: Uint8Array, boxes: ProtectionBox[], strength: IronStrength = "standard") {
   const source = sharp(cutout, { limitInputPixels: MAX_INPUT_PIXELS }).toColourspace("srgb");
   const { data: pixels, info: { width, height } } = await source.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   if (width * height > MAX_IRON_PIXELS) throw new Error("La foto es demasiado grande para planchar");
   const aligned = await sharp(guide).toColourspace("srgb").removeAlpha().resize(width, height, { fit: "fill" }).raw().toBuffer();
-  const gains = lightGain(pixels, aligned, width, height, boxes);
+  const gains = lightGain(pixels, aligned, width, height, boxes, strength);
   for (let i = 0; i < gains.length; i++) {
     const gain = gains[i];
     if (gain === 1) continue;

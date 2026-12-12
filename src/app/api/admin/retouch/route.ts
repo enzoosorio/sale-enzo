@@ -16,7 +16,8 @@ export const runtime = "nodejs";
 // Detection (55 s) and generation (120 s) run one after the other.
 export const maxDuration = 200;
 
-const BodySchema = z.object({ draftId: z.uuid(), imageId: z.uuid() });
+// "strong" is the retry for a photo whose first ironing did not convince.
+const BodySchema = z.object({ draftId: z.uuid(), imageId: z.uuid(), strength: z.enum(["standard", "strong"]).default("standard") });
 
 /** Store only the protected rendition. The owner still has to accept it. */
 export async function POST(req: Request) {
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   }
   const parsed = BodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.message }, { status: 400 });
-  const { draftId, imageId } = parsed.data;
+  const { draftId, imageId, strength } = parsed.data;
 
   const db = staging();
   const [{ data, error }, { data: draft }] = await Promise.all([
@@ -77,7 +78,7 @@ export async function POST(req: Request) {
     const boxes = await provider.protect(input);
     const guide = await provider.iron(input);
     const aligned = await extractIronGuide(guide.bytes, input);
-    const protectedImage = await applyProtectedIron(bytes, aligned, boxesInCutout(boxes, input));
+    const protectedImage = await applyProtectedIron(bytes, aligned, boxesInCutout(boxes, input), strength);
     const [full, web, colors] = await encodeProtectedIron(protectedImage);
     const fullKey = imageKey("ironed", category, draft.sku, image.position, version);
     const webKey = imageKey("ironed-web", category, draft.sku, image.position, version);
