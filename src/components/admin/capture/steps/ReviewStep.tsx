@@ -13,6 +13,7 @@ import { computePendingFields, DEFAULT_GENDER, GENDER_LABELS, type RequiredField
 import { orderedDoneImages } from "@/lib/staging/draftToPreview";
 import type { DraftImageRow, DraftWithImages } from "@/types/staging";
 import { BottomSheet } from "../BottomSheet";
+import { IronBatch, ironablePhotos } from "../IronBatch";
 import { PhotoCompare } from "../PhotoCompare";
 
 const CHECKLIST = WIZARD_STEPS.filter((s) => s.key !== "review");
@@ -66,6 +67,7 @@ export function ReviewStep({
   const [photoId, setPhotoId] = useState<string | null>(null);
   const photos = reviewablePhotos(draft.images);
   const selectedPhoto = photos.find((photo) => photo.id === photoId);
+  const ironable = ironablePhotos(photos);
   const waiting = photos.filter(isUnprocessed).length;
   const done = orderedDoneImages(draft.images).length;
   const published = draft.status === "published";
@@ -238,6 +240,11 @@ export function ReviewStep({
               );
             })}
           </ul>
+        </Section>
+      )}
+      {ironEnabled && ironable.length > 0 && (
+        <Section title="Planchado de fotos" subtitle="Selecciona varias, compara cada resultado con su original y acepta o rechaza una por una.">
+          <IronBatch images={ironable} retouch={retouch} locked={locked} onOpen={setPhotoId} onChange={onChange} />
         </Section>
       )}
       <BottomSheet open={!!selectedPhoto} title={selectedPhoto ? photoLabel(selectedPhoto) : "Foto"} onClose={() => setPhotoId(null)}>

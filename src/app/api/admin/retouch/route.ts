@@ -8,6 +8,7 @@ import { protectedIronEnabled } from "@/lib/retouch/config";
 import { geminiProvider, PROTECTED_IRON_PROMPT } from "@/lib/retouch/gemini";
 import { applyProtectedIron, boxesInCutout, encodeProtectedIron, extractIronGuide, prepareIronInput } from "@/lib/retouch/protectedIron";
 import { ironBlockReason } from "@/lib/retouch/rules";
+import { RetouchError } from "@/lib/retouch/types";
 import { ironRequestSchema, resolveTuning } from "@/lib/retouch/tuning";
 import { draftCategorySlug, staging } from "@/lib/staging/db";
 import { imageKey } from "@/lib/storage/keys";
@@ -113,6 +114,16 @@ export async function POST(req: Request) {
     revalidatePath(`/admin/staging/${draftId}`);
     return NextResponse.json({ version });
   } catch (e) {
+    // A rate limit means Gemini refused before generating (nothing billed): give the attempt back so the client can retry.
+    if (e instanceof RetouchError && e.status === 429) {
+      await db
+        .from("draft_images")
+        .update({ ironed_status: image.ironed_status, ironed_version: image.ironed_version })
+        .eq("id", imageId)
+        .eq("ironed_version", version)
+        .eq("ironed_status", "pending");
+      return NextResponse.json({ error: "Gemini está al límite. Intenta de nuevo en un momento." }, { status: 429 });
+    }
     // A request can be billed even if it times out or the protected rendition fails later.
     await db
       .from("draft_images")

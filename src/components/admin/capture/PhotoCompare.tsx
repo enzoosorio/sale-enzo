@@ -6,7 +6,8 @@ import gsap from "gsap";
 import { Loader2, RotateCw, Sparkles } from "lucide-react";
 import { decideIroned } from "@/actions/admin/staging";
 import { useOriginalUrl } from "@/hooks/useOriginalUrl";
-import type { PhotoRetouch } from "@/hooks/usePhotoRetouch";
+import { isJobActive, type PhotoRetouch } from "@/hooks/usePhotoRetouch";
+import type { IronJobState } from "@/lib/retouch/ironQueue";
 import type { CutoutReason } from "@/lib/capture/imageOps";
 import type { IronCheckReason } from "@/lib/capture/ironCheck";
 import { isUnprocessed, photoTreatment, unprocessedLabel } from "@/lib/capture/photoState";
@@ -35,6 +36,14 @@ const IRON_REASON_LABEL: Record<IronCheckReason, string> = {
 };
 
 const BUSY_LABEL = { iron: "Generando planchado protegido…", recut: "Enviando a la PC…" } as const;
+
+/** Per-photo ironing state, in the owner's words. */
+export const IRON_STATE_LABEL: Record<IronJobState, string> = {
+  queued: "En cola",
+  running: BUSY_LABEL.iron,
+  waiting: "Gemini al límite, reintentando…",
+  failed: "Falló",
+};
 
 const CHECKER = "bg-[repeating-conic-gradient(#f3f4f6_0_25%,#fff_0_50%)] bg-size-[16px_16px]";
 
@@ -82,8 +91,10 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
   const [deciding, startDecide] = useTransition();
   const stageRef = useRef<HTMLDivElement>(null);
 
-  const mine = retouch.busy?.imageId === image.id ? retouch.busy : null;
-  const busy = retouch.busy !== null;
+  const job = retouch.jobs[image.id];
+  const mine = isJobActive(job) ? job : null;
+  // Only this photo's own work blocks its buttons; other photos keep running independently.
+  const busy = mine !== null;
   const ironable = !closeUp && !waiting;
   const hasIroned = ironable && !!image.ironed_web_key && ["ready", "accepted", "rejected"].includes(image.ironed_status);
   const blocked = ironBlockReason(image) ?? (!image.cutout_key ? "La foto necesita un recorte." : null);
@@ -178,7 +189,7 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
           <div className="absolute inset-0 grid place-items-center bg-white/70 text-sm font-medium text-gray-800" aria-live="polite">
             <span className="flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
-              {BUSY_LABEL[mine.kind]}
+              {mine.kind === "iron" ? IRON_STATE_LABEL[mine.state] : BUSY_LABEL.recut}
             </span>
           </div>
         )}
@@ -240,9 +251,9 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
         </div>
       )}
 
-      {retouch.error?.imageId === image.id && (
+      {job?.state === "failed" && (
         <p className="text-sm text-rose-600" role="alert">
-          {retouch.error.message}
+          {job.message}
         </p>
       )}
       {decisionError && <p className="text-sm text-rose-600" role="alert">{decisionError}</p>}
@@ -259,6 +270,16 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
               >
                 <Sparkles className="h-4 w-4" /> {image.ironed_version === 0 ? "Planchar con IA" : "Planchar de nuevo"}
               </button>
+              {image.ironed_version > 0 && (
+                <button
+                  type="button"
+                  disabled={busy || deciding || blocked !== null}
+                  onClick={() => void retouch.iron(image, "strong")}
+                  className="flex min-h-10 w-full items-center justify-center rounded-xl border border-gray-200 text-xs font-medium text-gray-800 disabled:opacity-40"
+                >
+                  Reintento más fuerte (H+)
+                </button>
+              )}
               <p className="text-xs text-gray-600">{blocked ?? `Intentos disponibles: ${left}. Gemini cobra por el procesamiento.`}</p>
             </>
           )}

@@ -8,7 +8,7 @@ import { assignImageRole } from "@/actions/admin/staging";
 import { Section } from "@/components/admin/staging/fields";
 import type { useCaptureQueue } from "@/hooks/useCaptureQueue";
 import { useOriginalUrl } from "@/hooks/useOriginalUrl";
-import type { PhotoRetouch } from "@/hooks/usePhotoRetouch";
+import { isJobActive, type PhotoRetouch } from "@/hooks/usePhotoRetouch";
 import { EXTRA_SLOT, isSingleSlot, MAIN_SLOTS, OPTIONAL_SLOTS, PHOTO_SLOTS, slotLabel, type PhotoSlot } from "@/lib/capture/photoSlots";
 import { isUnprocessed, unprocessedLabel } from "@/lib/capture/photoState";
 import type { CaptureJob } from "@/lib/capture/queue";
@@ -96,7 +96,7 @@ export function PhotosStep({ draft, locked, queue, retouch, ironEnabled, onChang
   const sheetJob = activeJobs.find((job) => job.id === selection?.jobId || (selection?.imageId && job.imageId === selection.imageId));
   const sheetImage = draft.images.find((image) => image.id === (sheetJob?.imageId ?? selection?.imageId));
   const sheetRole = sheetImage ? sheetImage.shot_role : (sheetJob?.role ?? null);
-  const sheetBusy = !!retouch.busy && retouch.busy.imageId === sheetImage?.id;
+  const sheetBusy = isJobActive(sheetImage ? retouch.jobs[sheetImage.id] : undefined);
   const unassigned = itemsFor(null);
   const extras = itemsFor("extra");
   const renderTile = (slot: PhotoSlot, item: Item | undefined) => {
