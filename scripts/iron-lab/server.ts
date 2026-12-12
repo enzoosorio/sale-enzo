@@ -102,6 +102,7 @@ async function main() {
           return response.end(await readFile(join(HERE, file)));
         }
         if (url.pathname === "/api/lab") return json(response, lab.snapshot());
+        if (url.pathname === "/api/tune") return json(response, await lab.tuneInfo(url.searchParams.get("run")));
         if (url.pathname === "/informe.json") {
           response.setHeader("Content-Disposition", 'attachment; filename="informe-planchado.json"');
           return json(response, lab.snapshot());
@@ -133,6 +134,8 @@ async function main() {
           case "/api/reviews":
             await lab.review(await readJson(request));
             return json(response, {});
+          case "/api/tune":
+            return json(response, await lab.tune(await readJson(request)));
           case "/api/candidate":
             await lab.chooseCandidate(await readJson(request));
             return json(response, {});

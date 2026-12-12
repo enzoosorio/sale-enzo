@@ -1,3 +1,4 @@
+import { IRON_PRESETS, type IronTuning } from "./tuning";
 import type { ProtectionBox } from "./types";
 
 /**
@@ -15,17 +16,6 @@ const SOLID_ALPHA = 240;
 const WRINKLE_BAND = 2.5;
 // Scale used to match the guide's color and overall light to the photo's.
 const OVERALL_LIGHT = 60;
-// How hard the guide may push. "standard" is the default. "strong" is the retry for a photo whose
-// ironing did not convince: it allows more light, trusts the guide's color more and reaches closer
-// to the silhouette. On strongly saturated cloth it can leave vivid creases.
-export type IronStrength = "standard" | "strong";
-const STRENGTHS = {
-  // limit: a wrinkle may brighten or dim a pixel by at most exp(+/-limit), about x1.8 and x0.55 for
-  // "standard" and x2.7 and x0.37 for "strong". chromaFade: where the guide changed the color of the
-  // cloth the photo is kept; between these two chromaticity differences the correction fades out.
-  standard: { limit: 0.6, chromaFade: [0.05, 0.12], edgeMargin: 14 },
-  strong: { limit: 1.0, chromaFade: [0.12, 0.3], edgeMargin: 6 },
-} as const;
 const CHROMA_SCALE = 6;
 // Margin along the silhouette, and the padded, feathered zone around detected marks.
 const BOX_PAD = 22;
@@ -91,8 +81,8 @@ const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.07
  * Per-pixel multiplier for the original RGBA cutout (1 means untouched). `guide` is the model's
  * ironed image as RGB at the cutout's size; `boxes` are detected marks, normalized to 0-1000.
  */
-export function lightGain(original: Uint8Array, guide: Uint8Array, width: number, height: number, boxes: ProtectionBox[], strength: IronStrength = "standard"): Float32Array {
-  const { limit, chromaFade, edgeMargin } = STRENGTHS[strength];
+export function lightGain(original: Uint8Array, guide: Uint8Array, width: number, height: number, boxes: ProtectionBox[], tuning: IronTuning = IRON_PRESETS.standard): Float32Array {
+  const { limit, chromaFade, edgeMargin } = tuning;
   const length = width * height;
   const scale = Math.max(1, Math.max(width, height) / 1000);
   const solid = new Uint8Array(length);

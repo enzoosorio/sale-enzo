@@ -123,18 +123,205 @@ function inspect(photo, run) {
     figure.append(element("figcaption", title), scroll);
     comparison.append(figure);
   }
-  const frames = [...comparison.querySelectorAll(".compare-frame")];
-  if (frames.length === 2) {
-    for (const frame of frames) {
-      const other = frames.find((item) => item !== frame);
-      frame.addEventListener("scroll", () => {
-        if (Math.abs(frame.scrollLeft - other.scrollLeft) > 1) other.scrollLeft = frame.scrollLeft;
-        if (Math.abs(frame.scrollTop - other.scrollTop) > 1) other.scrollTop = frame.scrollTop;
-      });
-    }
-  }
+  syncScroll();
+  tuneToken++;
+  $("tune").hidden = true;
+  if (run?.status === "ready" && run.version.mode === "protected" && run.source === "cutout") setupTune(run);
   dialog.showModal();
 }
+
+/** Scrolling one frame scrolls the others, so the same spot of every image is compared. */
+function syncScroll() {
+  const frames = [...$("comparison").querySelectorAll(".compare-frame")];
+  for (const frame of frames) {
+    frame.onscroll = () => {
+      for (const other of frames) {
+        if (other === frame) continue;
+        if (Math.abs(frame.scrollLeft - other.scrollLeft) > 1) other.scrollLeft = frame.scrollLeft;
+        if (Math.abs(frame.scrollTop - other.scrollTop) > 1) other.scrollTop = frame.scrollTop;
+      }
+    };
+  }
+}
+
+// Manual tuning of a finished protected run, from the guide Gemini already returned (free).
+const tune = { runId: "", zones: [], detected: [], presets: null, layer: null, image: null };
+let tuneToken = 0;
+const sliders = { limit: "tune-limit", chromaLow: "tune-chroma-low", chromaHigh: "tune-chroma-high", edgeMargin: "tune-edge" };
+const tuneUrl = (id) => `/media/${id}.tune.webp?t=${Date.now()}`;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function sliderText(key, value) {
+  if (key === "limit") return `${value} (×${Math.exp(value).toFixed(1)} / ×${Math.exp(-value).toFixed(2)})`;
+  return String(value);
+}
+
+function setSliders(values) {
+  for (const [key, id] of Object.entries(sliders)) {
+    $(id).value = String(values[key]);
+    $(`${id}-out`).textContent = sliderText(key, Number($(id).value));
+  }
+}
+
+function placeZone(box, [y0, x0, y1, x1]) {
+  Object.assign(box.style, { left: `${x0 / 10}%`, top: `${y0 / 10}%`, width: `${(x1 - x0) / 10}%`, height: `${(y1 - y0) / 10}%` });
+}
+
+function drawZones() {
+  tune.layer.replaceChildren();
+  const list = $("tune-zones");
+  list.replaceChildren();
+  for (const zone of tune.detected) {
+    const box = element("div", "", "zone detected");
+    placeZone(box, zone);
+    tune.layer.append(box);
+  }
+  tune.zones.forEach((zone, index) => {
+    const box = element("div", "", "zone mine");
+    placeZone(box, zone);
+    tune.layer.append(box);
+    const item = element("li", `Zona ${index + 1}`);
+    const remove = element("button", "Quitar", "button secondary");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      tune.zones.splice(index, 1);
+      drawZones();
+    });
+    item.append(remove);
+    list.append(item);
+  });
+}
+
+function bindDrawing(layer) {
+  let start = null;
+  let ghost = null;
+  const point = (event) => {
+    const area = layer.getBoundingClientRect();
+    return [clamp((event.clientX - area.left) / area.width, 0, 1) * 1000, clamp((event.clientY - area.top) / area.height, 0, 1) * 1000];
+  };
+  const between = (a, b) => [Math.min(a[1], b[1]), Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[0], b[0])];
+  layer.addEventListener("pointerdown", (event) => {
+    layer.setPointerCapture(event.pointerId);
+    start = point(event);
+    ghost = element("div", "", "zone mine drawing");
+    layer.append(ghost);
+  });
+  layer.addEventListener("pointermove", (event) => {
+    if (start) placeZone(ghost, between(start, point(event)));
+  });
+  layer.addEventListener("pointerup", (event) => {
+    if (!start) return;
+    const [y0, x0, y1, x1] = between(start, point(event));
+    start = null;
+    ghost.remove();
+    if (x1 - x0 < 8 || y1 - y0 < 8) return;
+    if (tune.zones.length >= 20) return notice("Son 20 zonas como máximo.", true);
+    tune.zones.push([y0, x0, y1, x1].map((value) => Math.round(value * 10) / 10));
+    drawZones();
+  });
+}
+
+function tuneRequest() {
+  const strength = $("tune-preset").value;
+  const body = { runId: tune.runId, strength, zones: tune.zones };
+  if (strength === "custom") {
+    body.custom = {
+      limit: Number($("tune-limit").value), chromaLow: Number($("tune-chroma-low").value),
+      chromaHigh: Number($("tune-chroma-high").value), edgeMargin: Number($("tune-edge").value),
+    };
+  }
+  return body;
+}
+
+function sliderState() {
+  const custom = $("tune-preset").value === "custom";
+  for (const id of Object.values(sliders)) $(id).disabled = !custom;
+}
+
+async function setupTune(run) {
+  const token = tuneToken;
+  const panel = $("tune");
+  let info;
+  try {
+    info = await api(`/api/tune?run=${run.id}`);
+  } catch (error) {
+    if (token !== tuneToken) return;
+    panel.hidden = false;
+    $("tune-body").hidden = true;
+    $("tune-note").textContent = error.message;
+    return;
+  }
+  if (token !== tuneToken) return;
+  Object.assign(tune, { runId: run.id, detected: info.detected, presets: info.presets, zones: info.saved?.zones ?? [] });
+
+  const figure = element("figure");
+  const frame = element("div", "", "compare-frame");
+  frame.tabIndex = 0;
+  frame.setAttribute("aria-label", "Ajuste manual");
+  const stage = element("div", "", "stage");
+  const image = element("img");
+  image.src = info.saved ? tuneUrl(run.id) : asset(run.id, "result");
+  image.alt = "Ajuste manual";
+  const layer = element("div", "", "zones-layer");
+  stage.append(image, layer);
+  frame.append(stage);
+  figure.append(element("figcaption", "Ajuste manual"), frame);
+  $("comparison").append(figure);
+  Object.assign(tune, { layer, image });
+  bindDrawing(layer);
+  drawZones();
+  syncScroll();
+
+  const strength = info.saved?.strength ?? "standard";
+  $("tune-preset").value = strength;
+  setSliders(strength === "custom" ? info.saved.custom : info.presets[strength]);
+  sliderState();
+  $("tune-download").hidden = !info.saved;
+  if (info.saved) $("tune-download").href = tuneUrl(run.id);
+  $("tune-note").textContent = "Usa la guía de Gemini que ya está guardada: no llama a Gemini y no cuesta nada.";
+  $("tune-body").hidden = false;
+  panel.hidden = false;
+}
+
+$("tune-preset").addEventListener("change", () => {
+  const value = $("tune-preset").value;
+  if (value !== "custom") setSliders(tune.presets[value]);
+  sliderState();
+});
+for (const [key, id] of Object.entries(sliders)) {
+  $(id).addEventListener("input", () => {
+    // The color fade must end at least 0.02 after it starts.
+    if (key === "chromaLow" && Number($("tune-chroma-high").value) < Number($(id).value) + 0.02) {
+      $("tune-chroma-high").value = String(Math.min(0.4, Math.round((Number($(id).value) + 0.02) * 100) / 100));
+    }
+    if (key === "chromaHigh" && Number($(id).value) < Number($("tune-chroma-low").value) + 0.02) {
+      $("tune-chroma-low").value = String(Math.max(0.02, Math.round((Number($(id).value) - 0.02) * 100) / 100));
+    }
+    for (const [other, otherId] of Object.entries(sliders)) $(`${otherId}-out`).textContent = sliderText(other, Number($(otherId).value));
+  });
+}
+$("tune-clear").addEventListener("click", () => {
+  tune.zones = [];
+  if (tune.layer) drawZones();
+});
+$("tune-apply").addEventListener("click", async () => {
+  if (!tune.runId) return;
+  const button = $("tune-apply");
+  button.disabled = true;
+  button.textContent = "Aplicando…";
+  try {
+    await post("/api/tune", tuneRequest());
+    tune.image.src = tuneUrl(tune.runId);
+    $("tune-download").href = tuneUrl(tune.runId);
+    $("tune-download").hidden = false;
+    notice("Ajuste aplicado. No costó nada.");
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Aplicar sin costo";
+  }
+});
 
 function renderGallery(runs) {
   const photos = state.photos.filter((photo) => photo.cohort === cohort);

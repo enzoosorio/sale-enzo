@@ -170,6 +170,51 @@ describe("protected ironing", () => {
     });
   });
 
+  describe("custom tuning and zones to keep", () => {
+    const extremes = async () => {
+      const original = Buffer.alloc(width * height * 4);
+      const guide = Buffer.alloc(width * height * 3);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          original.set([100, 100, 100, 255], (y * width + x) * 4);
+          const bright = Math.abs(x - 120) < 25 && Math.abs(y - 90) < 25;
+          const value = bright ? 200 : 100;
+          guide.set([value, value, value], (y * width + x) * 3);
+        }
+      }
+      return { cutout: await png(original, 4), guide: await png(guide, 3), original };
+    };
+    const at = (data: Buffer, x: number, y: number) => data[(y * width + x) * 4];
+
+    it("runs custom numbers exactly like the preset they equal", async () => {
+      const { cutout, guide } = await extremes();
+      const preset = await applyProtectedIron(cutout, guide, [], "strong");
+      const same = await applyProtectedIron(cutout, guide, [], { limit: 1.0, chromaFade: [0.12, 0.3], edgeMargin: 6 });
+      expect(same.pixels.equals(preset.pixels)).toBe(true);
+    });
+
+    it("lets custom numbers change how much light is added", async () => {
+      const { cutout, guide, original } = await extremes();
+      const gentle = await applyProtectedIron(cutout, guide, [], { limit: 0.25, chromaFade: [0.05, 0.12], edgeMargin: 14 });
+      const bold = await applyProtectedIron(cutout, guide, [], { limit: 1.0, chromaFade: [0.05, 0.12], edgeMargin: 14 });
+      expect(at(gentle.pixels, 120, 90)).toBeGreaterThan(at(original, 120, 90));
+      expect(at(bold.pixels, 120, 90)).toBeGreaterThan(at(gentle.pixels, 120, 90) + 20);
+      // The gentle limit exp(0.25) is about x1.28.
+      expect(at(gentle.pixels, 120, 90)).toBeLessThanOrEqual(Math.round(100 * Math.exp(0.25)));
+    });
+
+    it("keeps a zone drawn by hand byte for byte, with the soft ramp around it", async () => {
+      const { cutout, guide, original } = await extremes();
+      const free = await applyProtectedIron(cutout, guide, [], "strong");
+      expect(at(free.pixels, 120, 90)).toBeGreaterThan(at(original, 120, 90) + 20);
+      // A hole the detector missed: the person marks it.
+      const zone: [number, number, number, number] = [(90 - 20) / height * 1000, (120 - 20) / width * 1000, (90 + 20) / height * 1000, (120 + 20) / width * 1000];
+      const kept = await applyProtectedIron(cutout, guide, [zone], "strong");
+      expect(at(kept.pixels, 120, 90)).toBe(at(original, 120, 90));
+      expect(at(kept.pixels, 135, 90)).toBe(at(original, 135, 90));
+    });
+  });
+
   it("maps the padded model framing back to the same cutout and rejects a mismatched guide", async () => {
     const { cutout, guide } = await garment();
     const input = await prepareIronInput(cutout);

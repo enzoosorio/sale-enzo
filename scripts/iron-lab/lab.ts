@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { geminiProvider } from "../../src/lib/retouch/gemini";
 import { applyProtectedIron, boxesInCutout, extractIronGuide, prepareIronInput } from "../../src/lib/retouch/protectedIron";
+import { ironRequestSchema, presetAsCustom, resolveTuning } from "../../src/lib/retouch/tuning";
 import type { ProtectedRetouchProvider } from "../../src/lib/retouch/types";
 import { prepareEvaluationIronInput } from "../photo-evaluation";
 import {
@@ -15,7 +16,8 @@ import {
 export const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
 const MAX_INPUT_PIXELS = 40_000_000;
 const assetIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
-const assetNameSchema = /^(?:[a-f0-9]{64}\.(?:original|cutout)|[a-f0-9-]{36}\.result)\.webp$/;
+const assetNameSchema = /^(?:[a-f0-9]{64}\.(?:original|cutout)|[a-f0-9-]{36}\.(?:result|tune))\.webp$/;
+const protectedBoxes = z.array(z.tuple([z.number(), z.number(), z.number(), z.number()]));
 
 const batchRequest = z.object({
   photoIds: z.array(assetIdSchema).min(1).max(MAX_BATCH_SIZE).refine((ids) => new Set(ids).size === ids.length),
@@ -223,5 +225,62 @@ export function createLab(store: Store, billing: Billing) {
     });
   }
 
-  return { snapshot, assetPath, addPhoto, addCutout, startBatch, review, chooseCandidate };
+  /** What a finished protected run kept from Gemini, so it can be tuned by hand without calling Gemini again. */
+  async function tuneSource(runId: string) {
+    const state = store.read();
+    const batch = state.batches.find((item) => item.runs.some((run) => run.id === runId));
+    const run = batch?.runs.find((item) => item.id === runId);
+    const version = state.versions.find((item) => item.id === batch?.versionId);
+    if (!run || run.status !== "ready" || version?.mode !== "protected" || run.source !== "cutout") {
+      throw new LabError("Solo se puede ajustar a mano un resultado protegido ya terminado.", 409);
+    }
+    const files = await Promise.all([
+      readFile(assetPath(`${run.photoId}.cutout.webp`)),
+      readFile(join(store.directory, `${run.id}.guide.jpg`)),
+      readFile(join(store.directory, `${run.id}.boxes.json`), "utf8"),
+    ]).catch(() => {
+      throw new LabError("Esta corrida no guardó la guía de Gemini. Solo las corridas nuevas la guardan.", 409);
+    });
+    const [cutout, guide, boxesText] = files;
+    const input = await prepareIronInput(cutout);
+    const detected = boxesInCutout(protectedBoxes.parse(JSON.parse(boxesText)), input);
+    return { run, cutout, guide, input, detected };
+  }
+
+  /** The detected zones (normalized over the cutout), the last manual setting and the preset numbers. */
+  async function tuneInfo(runId: unknown) {
+    const id = z.uuid().parse(runId);
+    const { detected } = await tuneSource(id);
+    const saved = await readFile(join(store.directory, `${id}.tune.json`), "utf8")
+      .then((text) => ironRequestSchema.parse(JSON.parse(text)), () => null);
+    return {
+      detected,
+      saved,
+      presets: { standard: presetAsCustom("standard"), strong: presetAsCustom("strong") },
+    };
+  }
+
+  const tuning = new Set<string>();
+
+  /** Iron again from the stored guide with other numbers and zones to keep. Free: Gemini is not called. */
+  async function tune(input: unknown) {
+    const { runId } = z.object({ runId: z.uuid() }).parse(input);
+    const request = ironRequestSchema.parse(input);
+    if (tuning.has(runId)) throw new LabError("Ya se está ajustando este resultado.", 409);
+    tuning.add(runId);
+    try {
+      const source = await tuneSource(runId);
+      const aligned = await extractIronGuide(source.guide, source.input);
+      const image = await applyProtectedIron(source.cutout, aligned, [...source.detected, ...request.zones], resolveTuning(request));
+      const result = await sharp(image.pixels, { raw: { width: image.width, height: image.height, channels: 4 } })
+        .webp({ lossless: true, exact: true }).toBuffer();
+      await writeFile(assetPath(`${runId}.tune.webp`), result);
+      await writeFile(join(store.directory, `${runId}.tune.json`), JSON.stringify(request));
+      return { strength: request.strength };
+    } finally {
+      tuning.delete(runId);
+    }
+  }
+
+  return { snapshot, assetPath, addPhoto, addCutout, startBatch, review, chooseCandidate, tuneInfo, tune };
 }

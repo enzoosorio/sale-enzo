@@ -92,6 +92,35 @@
         <span class="muted">Desplaza ambas fotos para inspeccionar logos, texto y huecos.</span>
       </div>
       <div class="comparison" id="comparison" data-zoom="1"></div>
+      <section id="tune" class="tune" hidden aria-labelledby="tune-title">
+        <h3 id="tune-title">Ajuste manual</h3>
+        <p class="muted" id="tune-note">Usa la guía de Gemini que ya está guardada: no llama a Gemini y no cuesta nada.</p>
+        <div id="tune-body">
+          <div class="tune-grid">
+            <label for="tune-preset">Base</label>
+            <select id="tune-preset">
+              <option value="standard">Estándar</option>
+              <option value="strong">Strong</option>
+              <option value="custom">Personalizado</option>
+            </select>
+            <label for="tune-limit">Luz máxima por arruga <output id="tune-limit-out"></output></label>
+            <input id="tune-limit" type="range" min="0.2" max="1.2" step="0.05">
+            <label for="tune-chroma-low">Color: empieza a proteger <output id="tune-chroma-low-out"></output></label>
+            <input id="tune-chroma-low" type="range" min="0.02" max="0.2" step="0.01">
+            <label for="tune-chroma-high">Color: protege del todo <output id="tune-chroma-high-out"></output></label>
+            <input id="tune-chroma-high" type="range" min="0.05" max="0.4" step="0.01">
+            <label for="tune-edge">Margen junto a la silueta (px) <output id="tune-edge-out"></output></label>
+            <input id="tune-edge" type="range" min="2" max="30" step="1">
+          </div>
+          <p class="muted">Zonas que no se tocan: arrastra sobre la imagen «Ajuste manual» para dibujar un rectángulo (un hueco, una mancha, un estampado). Las rojas son las que detectó el modelo; las verdes son las tuyas.</p>
+          <ul id="tune-zones" class="tune-zones"></ul>
+          <div class="tune-actions">
+            <button class="button primary" id="tune-apply" type="button">Aplicar sin costo</button>
+            <button class="button secondary" id="tune-clear" type="button">Quitar mis zonas</button>
+            <a class="button secondary" id="tune-download" download="planchado-ajustado.webp" hidden>Descargar el ajustado</a>
+          </div>
+        </div>
+      </section>
     </dialog>
   </body>
 </html>

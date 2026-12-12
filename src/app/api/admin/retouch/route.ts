@@ -8,6 +8,7 @@ import { protectedIronEnabled } from "@/lib/retouch/config";
 import { geminiProvider, PROTECTED_IRON_PROMPT } from "@/lib/retouch/gemini";
 import { applyProtectedIron, boxesInCutout, encodeProtectedIron, extractIronGuide, prepareIronInput } from "@/lib/retouch/protectedIron";
 import { ironBlockReason } from "@/lib/retouch/rules";
+import { ironRequestSchema, resolveTuning } from "@/lib/retouch/tuning";
 import { draftCategorySlug, staging } from "@/lib/staging/db";
 import { imageKey } from "@/lib/storage/keys";
 import type { DraftImageRow } from "@/types/staging";
@@ -16,8 +17,7 @@ export const runtime = "nodejs";
 // Detection (55 s) and generation (120 s) run one after the other.
 export const maxDuration = 200;
 
-// "strong" is the retry for a photo whose first ironing did not convince.
-const BodySchema = z.object({ draftId: z.uuid(), imageId: z.uuid(), strength: z.enum(["standard", "strong"]).default("standard") });
+const BodySchema = z.object({ draftId: z.uuid(), imageId: z.uuid() });
 
 /** Store only the protected rendition. The owner still has to accept it. */
 export async function POST(req: Request) {
@@ -27,9 +27,14 @@ export async function POST(req: Request) {
   if (!protectedIronEnabled()) {
     return NextResponse.json({ error: "El planchado protegido está pendiente de validación." }, { status: 503 });
   }
-  const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+  const payload = await req.json().catch(() => null);
+  const parsed = BodySchema.safeParse(payload);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.message }, { status: 400 });
-  const { draftId, imageId, strength } = parsed.data;
+  // "strong" and "custom" are retries for a photo whose first ironing did not convince; zones are kept as they are.
+  const request = ironRequestSchema.safeParse(payload);
+  if (!request.success) return NextResponse.json({ error: request.error.message }, { status: 400 });
+  const { draftId, imageId } = parsed.data;
+  const tuning = resolveTuning(request.data);
 
   const db = staging();
   const [{ data, error }, { data: draft }] = await Promise.all([
@@ -78,7 +83,7 @@ export async function POST(req: Request) {
     const boxes = await provider.protect(input);
     const guide = await provider.iron(input);
     const aligned = await extractIronGuide(guide.bytes, input);
-    const protectedImage = await applyProtectedIron(bytes, aligned, boxesInCutout(boxes, input), strength);
+    const protectedImage = await applyProtectedIron(bytes, aligned, [...boxesInCutout(boxes, input), ...request.data.zones], tuning);
     const [full, web, colors] = await encodeProtectedIron(protectedImage);
     const fullKey = imageKey("ironed", category, draft.sku, image.position, version);
     const webKey = imageKey("ironed-web", category, draft.sku, image.position, version);

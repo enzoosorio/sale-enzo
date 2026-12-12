@@ -114,6 +114,25 @@ dialog::backdrop { background: #17221ccb; }
 [data-zoom="2"] .compare-frame img { width: 200%; height: 200%; }
 [data-zoom="4"] .compare-frame img { width: 400%; height: 400%; }
 [data-zoom="8"] .compare-frame img { width: 800%; height: 800%; }
+.comparison:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.comparison .stage { position: relative; width: 100%; }
+.comparison .compare-frame .stage img { width: 100%; height: auto; display: block; }
+[data-zoom="2"] .stage { width: 200%; }
+[data-zoom="4"] .stage { width: 400%; }
+[data-zoom="8"] .stage { width: 800%; }
+.zones-layer { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+.zone { position: absolute; box-sizing: border-box; border: 2px solid; pointer-events: none; }
+.zone.detected { border-color: #d6284a; background: #d6284a1f; }
+.zone.mine { border-color: #168a45; background: #168a4524; }
+.zone.drawing { border-style: dashed; }
+.tune { margin-top: 14px; padding-top: 12px; border-top: 1px solid #c9d1c8; }
+.tune h3 { margin: 0 0 4px; font-size: 1rem; }
+.tune-grid { display: grid; grid-template-columns: minmax(190px, 260px) minmax(160px, 320px); gap: 8px 14px; align-items: center; margin-block: 10px; }
+.tune-grid output { font-variant-numeric: tabular-nums; font-weight: 650; margin-left: 4px; }
+.tune-zones { list-style: none; margin: 6px 0; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.tune-zones li { display: flex; align-items: center; gap: 6px; font-size: .85rem; }
+.tune [hidden] { display: none; }
+.tune-actions { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 @media (max-width: 900px) {
   .shell { width: calc(100% - 32px); }
   .workbench { grid-template-columns: 1fr; gap: 18px; }

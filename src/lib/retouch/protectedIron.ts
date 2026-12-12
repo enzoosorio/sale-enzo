@@ -1,8 +1,9 @@
 import sharp from "sharp";
 import { dominantColors } from "@/lib/capture/imageOps";
-import { lightGain, type IronStrength } from "./lightGain";
+import { lightGain } from "./lightGain";
+import { IRON_PRESETS, type IronStrength, type IronTuning } from "./tuning";
 
-export type { IronStrength } from "./lightGain";
+export type { IronStrength, IronTuning } from "./tuning";
 import type { ProtectionBox } from "./types";
 
 const GUIDE_SIDE = 1280;
@@ -65,15 +66,15 @@ export function boxesInCutout(boxes: ProtectionBox[], input: IronInput): Protect
 /**
  * Build a rendition from the cutout's own pixels. The guide only decides how much light each wrinkle
  * adds or removes (see lightGain), so weave, color, wear and alpha are the photo's. Pixels inside
- * detected boxes, on soft edges and beyond the cutout are never changed. `strength` picks how hard the
- * guide may push: "standard" by default, "strong" for a retry (the same protections apply).
+ * detected boxes, on soft edges and beyond the cutout are never changed. `tuning` is a preset name
+ * ("standard" by default, "strong" for a retry) or custom numbers (see tuning.ts). The same protections apply.
  */
-export async function applyProtectedIron(cutout: Uint8Array, guide: Uint8Array, boxes: ProtectionBox[], strength: IronStrength = "standard") {
+export async function applyProtectedIron(cutout: Uint8Array, guide: Uint8Array, boxes: ProtectionBox[], tuning: IronStrength | IronTuning = "standard") {
   const source = sharp(cutout, { limitInputPixels: MAX_INPUT_PIXELS }).toColourspace("srgb");
   const { data: pixels, info: { width, height } } = await source.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   if (width * height > MAX_IRON_PIXELS) throw new Error("La foto es demasiado grande para planchar");
   const aligned = await sharp(guide).toColourspace("srgb").removeAlpha().resize(width, height, { fit: "fill" }).raw().toBuffer();
-  const gains = lightGain(pixels, aligned, width, height, boxes, strength);
+  const gains = lightGain(pixels, aligned, width, height, boxes, typeof tuning === "string" ? IRON_PRESETS[tuning] : tuning);
   for (let i = 0; i < gains.length; i++) {
     const gain = gains[i];
     if (gain === 1) continue;
