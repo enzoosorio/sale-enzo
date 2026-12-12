@@ -66,8 +66,10 @@ interface Props {
 export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: Props) {
   const waiting = isUnprocessed(image);
   // Close-ups (detail, label, defect) ship as taken: nothing to cut out or iron.
-  const webOnly = photoTreatment(image.shot_role) === "web-only";
-  const defaultTab: Tab = waiting || !image.cutout_web_key ? "original" : !webOnly && image.ironed_status === "ready" ? "ironed" : "cutout";
+  // A close-up with visible backdrop is cut out anyway (framing kept); it just never gets ironed.
+  const closeUp = photoTreatment(image.shot_role) === "web-only";
+  const webOnly = closeUp && !(image.status === "done" && !!image.bg_provider);
+  const defaultTab: Tab = waiting || !image.cutout_web_key ? "original" : !closeUp && image.ironed_status === "ready" ? "ironed" : "cutout";
   // The owner's pick only holds while the photo doesn't change: a new rendition resets the view to "what to look at next".
   const stateKey = `${image.status}-${image.ironed_version}-${webOnly}`;
   const [pick, setPick] = useState<{ tab: Tab; stateKey: string } | null>(null);
@@ -82,7 +84,7 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
 
   const mine = retouch.busy?.imageId === image.id ? retouch.busy : null;
   const busy = retouch.busy !== null;
-  const ironable = !webOnly && !waiting;
+  const ironable = !closeUp && !waiting;
   const hasIroned = ironable && !!image.ironed_web_key && ["ready", "accepted", "rejected"].includes(image.ironed_status);
   const blocked = ironBlockReason(image) ?? (!image.cutout_key ? "La foto necesita un recorte." : null);
   const left = Math.max(0, MAX_IRON_GENERATIONS - image.ironed_version);
@@ -119,7 +121,7 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
     { key: "original", label: "Original", disabled: !image.original_key },
     { key: "cutout", label: webOnly ? "Versión web" : "Recorte", disabled: !image.cutout_web_key },
   ];
-  if (!webOnly) tabs.push({ key: "ironed", label: "Planchada", disabled: !hasIroned });
+  if (!closeUp) tabs.push({ key: "ironed", label: "Planchada", disabled: !hasIroned });
   if (canHighlight) tabs.push({ key: "changes", label: "Cambios", disabled: false });
   const cutoutReasons = image.cutout_quality?.verdict !== "ok" ? (image.cutout_quality?.reasons ?? []) : [];
 
@@ -204,7 +206,10 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
           <p className="mt-0.5">{waitingText(image)}</p>
         </div>
       )}
-      {webOnly && !waiting && <p className="text-xs text-gray-600">Se publica tal como se tomó: sin recorte ni planchado.</p>}
+      {webOnly && !waiting && <p className="text-xs text-gray-600">Se publica tal como se tomó: el fondo no se ve o no se pudo quitar. Sin planchado.</p>}
+      {closeUp && !webOnly && !waiting && (
+        <p className="text-xs text-gray-600">Recorte con el encuadre original. Amplía y compara con el original: ningún píxel del logo debe faltar. Sin planchado.</p>
+      )}
 
       {!webOnly && !waiting && (cutoutReasons.length > 0 || image.needs_review) && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
