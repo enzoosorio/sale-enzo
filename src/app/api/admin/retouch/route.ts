@@ -5,7 +5,7 @@ import { getAdminUserId } from "@/lib/auth/isAdmin";
 import { compareIroned } from "@/lib/capture/ironCheck";
 import { getObjectBytes, putObject } from "@/lib/r2";
 import { protectedIronEnabled } from "@/lib/retouch/config";
-import { geminiProvider } from "@/lib/retouch/gemini";
+import { geminiProvider, PROTECTED_IRON_PROMPT } from "@/lib/retouch/gemini";
 import { applyProtectedIron, boxesInCutout, encodeProtectedIron, extractIronGuide, prepareIronInput } from "@/lib/retouch/protectedIron";
 import { ironBlockReason } from "@/lib/retouch/rules";
 import { draftCategorySlug, staging } from "@/lib/staging/db";
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   if (!prepared) return NextResponse.json({ error: "No se pudo preparar el recorte para planchar" }, { status: 422 });
 
   // Count the generation first. The version guard makes a double click lose the race instead of paying twice.
-  const provider = geminiProvider();
+  const provider = geminiProvider(undefined, undefined, undefined, PROTECTED_IRON_PROMPT);
   const version = image.ironed_version + 1;
   const category = await draftCategorySlug(draft);
   const { data: claimed } = await db

@@ -26,7 +26,18 @@ export const IRON_PROMPT = [
   "Return only the edited image.",
 ].join(" ");
 
-const PROTECT_PROMPT = "Locate every logo, print, embroidery, letter, label and tag, including tiny or blurry marks. Also locate every sign of wear: faint stains, discoloration, holes, snags, scuffs, fading, pilling, loose threads and cracked prints. Check the collar, cuffs and hems. Include ambiguous marks to preserve them. Return a box_2d [ymin, xmin, ymax, xmax] normalized from 0 to 1000 per area. Use an empty items array only if no protected feature is visible.";
+/**
+ * The prompt the protected ironing was validated with (iron lab, batches 2 and 3). The model's image is
+ * only a guide for how much light each wrinkle adds, so the prompt stays short and conservative.
+ */
+export const PROTECTED_IRON_PROMPT = [
+  "This is a documentary second-hand garment photo. Soften only wrinkle shadows on plain fabric.",
+  "Preserve the exact background, framing, silhouette and colors.",
+  "Preserve all logos, lettering, labels, stitching, texture, stains, holes, pilling, scuffs and wear.",
+  "Never redraw prints or repair damage. Leave ambiguous marks untouched. Return only the edited image.",
+].join(" ");
+
+const PROTECT_PROMPT ="Locate every logo, print, embroidery, letter, label and tag, including tiny or blurry marks. Also locate every sign of wear: faint stains, discoloration, holes, snags, scuffs, fading, pilling, loose threads and cracked prints. Check the collar, cuffs and hems. Include ambiguous marks to preserve them. Return a box_2d [ymin, xmin, ymax, xmax] normalized from 0 to 1000 per area. Use an empty items array only if no protected feature is visible.";
 const coordinate = z.number().int().min(0).max(1000);
 const boxSchema = z.tuple([coordinate, coordinate, coordinate, coordinate])
   .refine(([y0, x0, y1, x1]) => y1 > y0 && x1 > x0);

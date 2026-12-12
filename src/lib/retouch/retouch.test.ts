@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
-import { findImagePayload, geminiProvider, IRON_PROMPT } from "./gemini";
+import { findImagePayload, geminiProvider, IRON_PROMPT, PROTECTED_IRON_PROMPT } from "./gemini";
 import { photoroomProvider } from "./photoroom";
 import { RetouchError } from "./types";
 
@@ -61,6 +61,15 @@ describe("geminiProvider", () => {
 
   it("tells the model not to hide real wear", () => {
     expect(IRON_PROMPT).toMatch(/Do NOT repair, hide or soften stains, holes/);
+  });
+
+  it("sends the validated protected prompt when asked, and it keeps every protection", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(json({ steps: [{ content: [{ type: "image", data: b64 }] }] }));
+    await geminiProvider("key", "test-model", fetchImpl as unknown as typeof fetch, PROTECTED_IRON_PROMPT).iron(input);
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body as string).input[0].text).toBe(PROTECTED_IRON_PROMPT);
+    for (const word of ["logos", "lettering", "stains", "holes", "pilling", "Never redraw prints", "Leave ambiguous marks untouched"]) {
+      expect(PROTECTED_IRON_PROMPT).toContain(word);
+    }
   });
 
   it("fails clearly when unconfigured, on HTTP errors and when no image comes back", async () => {
