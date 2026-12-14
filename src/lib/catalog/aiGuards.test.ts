@@ -3,6 +3,13 @@ import { guardVisionFields, mergePromotions, mergeVoiceFields, parseSizeLabel, t
 import type { DraftFields } from "./schema";
 
 describe("parseSizeLabel", () => {
+  it("reads MD/SM/LG abbreviations", () => {
+    expect(parseSizeLabel("MD/M/M")).toBe("M");
+    expect(parseSizeLabel("MD")).toBe("M");
+    expect(parseSizeLabel("SM")).toBe("S");
+    expect(parseSizeLabel("LG")).toBe("L");
+  });
+
   it.each([
     ["M", "M"],
     ["size: l", "L"],

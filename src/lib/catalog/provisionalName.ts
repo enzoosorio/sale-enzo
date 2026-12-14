@@ -53,9 +53,13 @@ export function basicColorName(hex: string | null | undefined): Color | null {
 }
 
 /** "Polos manga corta" → "Polo"; "Pantalones y Joggers" → "Pantalón". */
+/** In Peru the owner says "polo", never "polera" (DB category names still say "Poleras"). */
+const PERU_WORDS: Array<[RegExp, string]> = [[/^polera(s)?$/i, "Polo"]];
+
 export function garmentType(categoryName: string | null | undefined): string | null {
   const word = categoryName?.trim().split(/\s+/)[0];
   if (!word) return null;
+  for (const [pattern, replacement] of PERU_WORDS) if (pattern.test(word)) return replacement;
   if (/ones$/i.test(word)) return word.replace(/ones$/i, "ón");
   return word.replace(/s$/i, "");
 }
