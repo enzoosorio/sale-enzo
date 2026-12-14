@@ -331,7 +331,7 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
             </div>
           )}
 
-          {image.original_key && (image.status === "failed" || (image.status === "done" && !webOnly)) && (
+          {image.original_key && (image.status === "failed" || image.status === "done") && (
             <>
               <button
                 type="button"
