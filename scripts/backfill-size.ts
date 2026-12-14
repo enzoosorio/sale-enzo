@@ -56,7 +56,7 @@ async function main() {
 
   const ctx = await loadExtractionContext(db);
   await mkdir(out, { recursive: true });
-  const rows = [];
+  const rows: Array<Record<string, any>> = [];
   for (const d of drafts) {
     const imgs = (d.images as Img[]).filter((i) => i.original_key).sort((a, b) => a.position - b.position);
     const photos = await Promise.all(
@@ -78,7 +78,7 @@ async function main() {
     rows.push(row);
   }
   await writeFile(path.join(out, "dry-run.json"), JSON.stringify(rows, null, 2));
-  const count = (f: (r: any) => boolean) => rows.filter(f).length;
+  const count = (f: (r: Record<string, any>) => boolean) => rows.filter(f).length;
   console.log(
     `\nTotal ${rows.length}: fill ${count((r) => r.action?.startsWith("fill"))}, doubtful ${count((r) => r.status === "doubtful")}, empty ${count((r) => r.action === "leave empty")}, kept ${count((r) => r.action?.startsWith("keep"))}.`,
   );

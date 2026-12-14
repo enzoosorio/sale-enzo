@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  extractSizeConsensus, describe, expect, it, vi } from "vitest";
 import type OpenAI from "openai";
 import {
   buildVisionResponseSchema,
