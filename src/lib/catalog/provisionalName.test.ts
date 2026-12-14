@@ -33,6 +33,7 @@ describe("provisionalName", () => {
     expect(garmentType("Polos manga corta")).toBe("Polo");
     expect(garmentType("Pantalones y Joggers")).toBe("Pantalón");
     expect(garmentType("Shorts de fútbol")).toBe("Short");
+    expect(garmentType("Poleras con capucha")).toBe("Polo");
   });
 
   it("composes type, brand and color", () => {

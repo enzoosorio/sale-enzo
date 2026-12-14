@@ -178,7 +178,12 @@ Elige "brand" de la lista del enum, normalizando mayúsculas ("Under armour" →
 Si la marca no existe en la lista: brand = null y brand_unlisted = nombre tal cual.
 
 # Tallas y fit
-- size: SOLO a partir del texto que se lee en las fotos de etiqueta (label). Copia ese texto tal cual en size_label_text (ej: "SIZE M", "L/G"). Sin foto de etiqueta o con la talla ilegible: size = null y size_label_text = null. Nunca la deduzcas por la forma o el tamaño de la prenda.
+- size: SOLO del texto de la etiqueta cosida (foto "etiqueta"; si no hay, la foto "detalle" que muestre la etiqueta). Copia el fragmento exacto de la talla en size_label_text (ej: "SIZE M", "TALLA L", "L/G").
+  - Una etiqueta trae muchos códigos juntos. La talla es SOLO la que va junto a SIZE / TALLA / TAILLE / TAMANHO / SZ o la letra de talla aislada (XS, S, M, L, XL, XXL, XXXL; P=S, G=L, GG=XL). NO son talla: RN/CA/PA, números de estilo o lote, fechas, composición (%), país, lavado, medidas ("W32 L30", "32x30", "EU 48", "US 10", cm, pulgadas).
+  - En pantalones, "W32 L30" son cintura y largo (L = largo, no Large): sin letra de talla clara, size = null.
+  - Si hay dos tallas distintas, o dudas entre dos, o el texto está borroso/cortado: size = null y size_label_text = null. Es mejor vacío que equivocado: el dueño la completa.
+  - Nunca deduzcas la talla por la forma o el tamaño de la prenda.
+- Español de Perú: di "polo" (nunca "polera"), "casaca", "short", "zapatillas".
 - brand y estilo: de las fotos de frente (front) y detalle (detail).
 - fit: solo si el corte es inequívoco en la foto o la etiqueta lo dice; si no, null.
 - fits_like_min/max: solo si se ve escrito; si no, null.
@@ -261,7 +266,8 @@ export function buildVisionUserMessage(
   input: VisionExtractionInput,
 ): OpenAI.Chat.Completions.ChatCompletionContentPart[] {
   const lines = input.images.map(
-    (img, i) => `- Foto ${i + 1}: ${img.role ? ROLE_LABEL[img.role] : "sin asignar"}.`,
+    (img, i) =>
+      `- Foto ${i + 1}: ${img.role ? ROLE_LABEL[img.role] : "sin asignar"}${img.role === "label" ? " (etiqueta de talla: lee aquí la talla)" : img.role === "detail" ? " (puede mostrar la etiqueta)" : ""}.`,
   );
   const hints = input.hints?.length ? `\nIndicaciones del dueño: ${input.hints.join(", ")}.` : "";
   const hasCurrent =
@@ -274,7 +280,7 @@ export function buildVisionUserMessage(
     { type: "text", text: `Analiza estas fotos de la prenda y devuelve el registro.\n\n${lines.join("\n")}${hints}${current}` },
     ...input.images.map<OpenAI.Chat.Completions.ChatCompletionContentPart>((img) => ({
       type: "image_url",
-      image_url: { url: img.url, detail: img.role === "label" || img.role === "front" ? "high" : "auto" },
+      image_url: { url: img.url, detail: img.role === "label" || img.role === "detail" || img.role === "front" ? "high" : "auto" },
     })),
   ];
 }
@@ -316,7 +322,7 @@ export async function extractFromPhotos(
     fields: result.fields,
     confidence: result.confidence,
     sizeLabelText: typeof json.size_label_text === "string" ? json.size_label_text : null,
-    hasLabelPhoto: input.images.some((img) => img.role === "label"),
+    hasLabelPhoto: input.images.some((img) => img.role === "label" || img.role === "detail"),
     current: input.current,
   });
 
