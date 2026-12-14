@@ -179,7 +179,7 @@ Si la marca no existe en la lista: brand = null y brand_unlisted = nombre tal cu
 
 # Tallas y fit
 - size: SOLO del texto de la etiqueta cosida (foto "etiqueta"; si no hay, la foto "detalle" que muestre la etiqueta). Copia el fragmento exacto de la talla en size_label_text (ej: "SIZE M", "TALLA L", "L/G").
-  - Una etiqueta trae muchos códigos juntos. La talla es SOLO la que va junto a SIZE / TALLA / TAILLE / TAMANHO / SZ o la letra de talla aislada (XS, S, M, L, XL, XXL, XXXL; P=S, G=L, GG=XL). NO son talla: RN/CA/PA, números de estilo o lote, fechas, composición (%), país, lavado, medidas ("W32 L30", "32x30", "EU 48", "US 10", cm, pulgadas).
+  - Una etiqueta trae muchos códigos juntos. La talla es SOLO la que va junto a SIZE / TALLA / TAILLE / TAMANHO / SZ o la letra de talla aislada (XS, S, M, L, XL, XXL, XXXL; abreviaturas: SM=S, MD=M, LG=L, P=S, G=L, GG=XL; una etiqueta "MD/M/M" repite la misma talla M en varios idiomas: size = "M"). NO son talla: RN/CA/PA, números de estilo o lote, fechas, composición (%), país, lavado, medidas ("W32 L30", "32x30", "EU 48", "US 10", cm, pulgadas).
   - En pantalones, "W32 L30" son cintura y largo (L = largo, no Large): sin letra de talla clara, size = null.
   - Si hay dos tallas distintas, o dudas entre dos, o el texto está borroso/cortado: size = null y size_label_text = null. Es mejor vacío que equivocado: el dueño la completa.
   - Nunca deduzcas la talla por la forma o el tamaño de la prenda.
