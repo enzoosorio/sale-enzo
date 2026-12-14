@@ -20,6 +20,8 @@ describe("isKeyForSku", () => {
   it("accepts every layout for the right sku", () => {
     for (const key of [
       "originals/polos/SE-0007/2.jpg",
+      "originals/polos/SE-0007/20-87cd97f9-276c-41d1-936e-dd5c2c4c18f3.png",
+      "web/polos/SE-0007/20-87cd97f9-276c-41d1-936e-dd5c2c4c18f3.webp",
       "cutout/polos/SE-0007/2.webp",
       "web/polos/SE-0007/2.webp",
       "ironed/polos/SE-0007/2-v1.webp",

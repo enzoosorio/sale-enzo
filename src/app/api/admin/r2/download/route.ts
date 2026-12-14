@@ -38,10 +38,11 @@ export async function GET(req: Request) {
   }
 
   const files = await Promise.all(
-    keys.map(async (key, i) => ({
-      name: `${sku}-${i + 1}.jpg`,
-      url: await presignGet(key, `${sku}-${i + 1}.jpg`),
-    })),
+    keys.map(async (key, i) => {
+      const extension = key.match(/\.(jpg|png|webp|gif|avif|heic|heif)$/i)?.[1] ?? "jpg";
+      const name = `${sku}-${i + 1}.${extension}`;
+      return { name, url: await presignGet(key, name) };
+    }),
   );
 
   return NextResponse.json({ files });

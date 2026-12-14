@@ -60,4 +60,11 @@ describe("removeBackgroundViaReplicate", () => {
       error: "NSFW",
     });
   });
+
+  it("preserves the upstream HTTP status when Replicate rejects the request", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('{"detail":"Unauthorized"}', { status: 401 }));
+    expect(await removeBackgroundViaReplicate(bytes, "image/jpeg", { ...opts, fetchImpl })).toMatchObject({
+      ok: false, status: 502, upstreamStatus: 401,
+    });
+  });
 });

@@ -4,8 +4,8 @@ import { createStore, del, entries, set, update } from "idb-keyval";
 import type { ShotRole } from "@/lib/catalog/schema";
 
 /**
- * Persistent photo queue (IndexedDB). A photo is stored the moment it's taken,
- * so if Safari reloads mid-processing nothing is lost; unfinished jobs resume.
+ * Persistent upload queue (IndexedDB). A photo is stored the moment it's taken,
+ * so if Safari reloads mid-upload nothing is lost; unfinished jobs resume.
  */
 
 export type JobStatus = "queued" | "processing" | "done" | "failed";
@@ -22,9 +22,9 @@ export interface CaptureJob {
   /** staging.draft_images row reserved for this photo */
   imageId: string | null;
   position: number | null;
-  stage?: string;
+  /** The original is in R2 and recorded on the draft: the job only waits to be dropped. */
+  originalUploaded?: boolean;
   error?: string;
-  ms?: number;
 }
 
 const store = typeof indexedDB !== "undefined" ? createStore("sale-enzo-capture", "jobs") : undefined;
@@ -65,7 +65,7 @@ export async function jobsFor(draftId: string): Promise<CaptureJob[]> {
 export async function recoverInterrupted(draftId: string): Promise<void> {
   const jobs = await jobsFor(draftId);
   await Promise.all(
-    jobs.filter((j) => j.status === "processing").map((j) => patchJob(j.id, { status: "queued", stage: undefined })),
+    jobs.filter((j) => j.status === "processing").map((j) => patchJob(j.id, { status: "queued" })),
   );
 }
 

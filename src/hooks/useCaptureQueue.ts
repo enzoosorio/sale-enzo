@@ -1,140 +1,85 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { reserveDraftImage, updateDraftImage } from "@/actions/admin/staging";
-import { bgProviders } from "@/lib/bg/types";
+import toast from "react-hot-toast";
+import { deleteDraftImage } from "@/actions/admin/staging";
 import type { ShotRole } from "@/lib/catalog/schema";
-import { enqueue, jobsFor, patchJob, pruneDone, recoverInterrupted, removeJob, type CaptureJob } from "@/lib/capture/queue";
-import { runWorkerJob, WorkerCrash } from "@/lib/capture/runWorkerJob";
-import type { PresignedUpload, WorkerStage } from "@/workers/image.worker";
-import { createImageWorker } from "@/workers/createImageWorker";
+import { enqueue, patchJob, type CaptureJob } from "@/lib/capture/queue";
+import { startCaptureQueue } from "@/lib/capture/queueRunner";
+import type { DraftImageRow } from "@/types/staging";
+
+const showError = (e: unknown) => toast.error(e instanceof Error ? e.message : "No se pudo guardar la foto");
 
 /**
- * Drives the capture queue for one draft: persists photos, feeds the image
- * worker one at a time and records results in staging.draft_images.
- * The UI only ever renders thumbnails + statuses; heavy work is off-thread.
+ * The wizard's upload queue. Owned by the wizard, not by a step, so changing step
+ * never interrupts an upload. It only stores originals; processing happens later,
+ * off this device.
  */
-export function useCaptureQueue(draftId: string, onImageDone?: () => void) {
+export function useCaptureQueue(
+  draftId: string,
+  ensureDraft: () => Promise<string>,
+  onImageChange: (image: DraftImageRow) => void,
+  onRefresh: () => void,
+  onImageRemoved: (id: string) => void,
+) {
   const [jobs, setJobs] = useState<CaptureJob[]>([]);
-  const workerRef = useRef<Worker | null>(null);
-  const runningRef = useRef(false);
-  const onDoneRef = useRef(onImageDone);
+  const queueRef = useRef<{ draftId: string; runner: ReturnType<typeof startCaptureQueue> } | null>(null);
+  const eventsRef = useRef({ onImageChange, onRefresh });
   useEffect(() => {
-    onDoneRef.current = onImageDone;
-  });
-
-  const refresh = useCallback(async () => setJobs(await jobsFor(draftId)), [draftId]);
-
-  const worker = useCallback(() => {
-    workerRef.current ??= createImageWorker();
-    return workerRef.current;
-  }, []);
-
-  /** A crashed or hung worker is useless (and may hold gigabytes): drop it, the next job gets a fresh one. */
-  const discardWorker = useCallback(() => {
-    workerRef.current?.terminate();
-    workerRef.current = null;
-  }, []);
-
-  const runJob = useCallback(
-    async (job: CaptureJob) => {
-      let { imageId, position } = job;
-      if (!imageId || position === null) {
-        const reserved = await reserveDraftImage(draftId, job.role ?? null);
-        if (!reserved.success) throw new Error(reserved.error);
-        ({ id: imageId, position } = reserved.data);
-        await patchJob(job.id, { imageId, position });
-      }
-      await updateDraftImage(imageId, { status: "processing", error: null });
-
-      const presign = await fetch("/api/admin/r2/presign", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ draftId, position, kinds: ["original", "cutout", "web"] }),
-      });
-      if (!presign.ok) throw new Error(`presign ${presign.status}`);
-      const { uploads } = (await presign.json()) as { uploads: PresignedUpload[] };
-
-      const done = await runWorkerJob(
-        worker(),
-        { jobId: job.id, mode: "photo", file: job.file, uploads, providers: bgProviders() },
-        (stage: WorkerStage, fraction?: number) => {
-          const label = stage + (fraction ? ` ${Math.round(fraction * 100)}%` : "");
-          setJobs((prev) => prev.map((j) => (j.id === job.id ? { ...j, stage: label } : j)));
-        },
-      ).catch((e: unknown) => {
-        if (e instanceof WorkerCrash) discardWorker();
-        throw e;
-      });
-      if (done.mode !== "photo") throw new Error("Unexpected worker result");
-
-      const { ms, ...fields } = done.result;
-      const saved = await updateDraftImage(imageId, { ...fields, status: "done", error: null });
-      if (!saved.success) throw new Error(saved.error);
-      await patchJob(job.id, { status: "done", stage: undefined, ms });
-    },
-    [draftId, worker, discardWorker],
-  );
-
-  const pump = useCallback(async () => {
-    if (runningRef.current) return;
-    runningRef.current = true;
-    try {
-      for (;;) {
-        const next = (await jobsFor(draftId)).find((j) => j.status === "queued");
-        if (!next) break;
-        await patchJob(next.id, { status: "processing" });
-        await refresh();
-        try {
-          await runJob(next);
-          onDoneRef.current?.();
-        } catch (e) {
-          const error = e instanceof Error ? e.message : String(e);
-          await patchJob(next.id, { status: "failed", error, stage: undefined });
-          if (next.imageId) await updateDraftImage(next.imageId, { status: "failed", error });
-        }
-        await refresh();
-      }
-    } finally {
-      runningRef.current = false;
-    }
-  }, [draftId, refresh, runJob]);
+    eventsRef.current = { onImageChange, onRefresh };
+  }, [onImageChange, onRefresh]);
 
   useEffect(() => {
-    // Interrupted jobs resume; finished ones from earlier sessions no longer need their photo blob.
-    recoverInterrupted(draftId).then(() => pruneDone(draftId)).then(refresh).then(pump);
+    if (!draftId) return;
+    const runner = startCaptureQueue(draftId, {
+      onJobs: setJobs,
+      onImageChange: (image) => eventsRef.current.onImageChange(image),
+      onRefresh: () => eventsRef.current.onRefresh(),
+      onError: showError,
+    });
+    queueRef.current = { draftId, runner };
     return () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
+      runner.stop();
+      queueRef.current = null;
     };
-  }, [draftId, pump, refresh]);
+  }, [draftId]);
 
-  const addFiles = useCallback(
-    async (files: File[], role: ShotRole | null = null) => {
-      if (files.length === 0) return;
-      await enqueue(draftId, files, role);
-      await refresh();
-      void pump();
-    },
-    [draftId, pump, refresh],
-  );
+  const addFiles = useCallback(async (files: File[], role: ShotRole | null) => {
+    if (!files.length) return;
+    try {
+      const id = draftId || await ensureDraft();
+      const added = await enqueue(id, files, role);
+      setJobs((previous) => {
+        const known = new Set(previous.map((job) => job.id));
+        return [...previous, ...added.filter((job) => !known.has(job.id))];
+      });
+      if (queueRef.current?.draftId === id) queueRef.current.runner.wake();
+    } catch (e) {
+      showError(e);
+    }
+  }, [draftId, ensureDraft]);
 
-  const retry = useCallback(
-    async (jobId: string) => {
+  const retry = useCallback(async (jobId: string) => {
+    try {
       await patchJob(jobId, { status: "queued", error: undefined });
-      await refresh();
-      void pump();
-    },
-    [pump, refresh],
-  );
+      queueRef.current?.runner.wake();
+    } catch (e) {
+      showError(e);
+    }
+  }, []);
 
-  const dismiss = useCallback(
-    async (jobId: string) => {
-      await removeJob(jobId);
-      await refresh();
-    },
-    [refresh],
-  );
+  const deletePhoto = useCallback(async (imageId: string | null, job?: CaptureJob) => {
+    if (job && queueRef.current?.draftId === job.draftId) {
+      imageId = await queueRef.current.runner.deleteJob(job) ?? null;
+    } else if (imageId) {
+      const result = await deleteDraftImage(imageId);
+      if (!result.success) throw new Error(result.error);
+    }
+    if (imageId) {
+      onImageRemoved(imageId);
+      onRefresh();
+    }
+  }, [onImageRemoved, onRefresh]);
 
-  return { jobs, addFiles, retry, dismiss };
+  return { jobs, addFiles, retry, deletePhoto };
 }

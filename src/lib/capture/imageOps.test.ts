@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { alphaBoundingBox, assessCutout, betterVerdict, dominantColors, fitWithin } from "./imageOps";
+import { alphaBoundingBox, assessCutout, backdropShare, betterVerdict, dominantColors, fillEnclosedHoles, fitWithin } from "./imageOps";
+
+describe("close-up helpers", () => {
+  it("ignores edge contact for close-ups only", () => {
+    const w = 20;
+    const data = new Uint8ClampedArray(w * w * 4);
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) if (x < 17) data[(y * w + x) * 4 + 3] = 255;
+    expect(assessCutout(data, w, w).reasons).toContain("touches_edges");
+    expect(assessCutout(data, w, w, { closeUp: true }).reasons).not.toContain("touches_edges");
+  });
+
+  const px = (rgba: number[][]) => new Uint8ClampedArray(rgba.flat());
+
+  it("measures the green backdrop share, ignoring cloth and grey", () => {
+    expect(backdropShare(px([[15, 190, 30, 255], [175, 45, 30, 255], [120, 120, 120, 255], [15, 190, 30, 255]]))).toBe(0.5);
+  });
+
+  it("fills only holes the backdrop can't reach, restoring the original colour", () => {
+    // 5x5 opaque ring with a hole in the middle, and a transparent corner open to the frame edge.
+    const w = 5;
+    const data = new Uint8ClampedArray(w * w * 4).fill(255);
+    const clear = (x: number, y: number) => { data[(y * w + x) * 4 + 3] = 0; };
+    clear(2, 2);
+    clear(0, 0);
+    const rgb = new Uint8Array(w * w * 3).fill(77);
+    expect(fillEnclosedHoles(data, w, w, rgb)).toBe(1);
+    expect(data[(2 * w + 2) * 4 + 3]).toBe(255);
+    expect(data[(2 * w + 2) * 4]).toBe(77);
+    expect(data[3]).toBe(0);
+  });
+});
 
 function image(width: number, height: number, paint: (x: number, y: number) => [number, number, number, number]) {
   const data = new Uint8ClampedArray(width * height * 4);

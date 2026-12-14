@@ -23,7 +23,9 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const thumb = mediaUrl(d.main_web_key);
-  const complete = d.missing_fields.length === 0 && d.unconfirmed.length === 0 && d.done_images >= MIN_DONE_IMAGES;
+  const complete =
+    !d.import_incomplete && d.missing_fields.length === 0 && d.unconfirmed.length === 0 &&
+    d.done_images >= MIN_DONE_IMAGES && d.unprocessed_images === 0;
   const href = `/admin/staging/${d.id}`;
   const label = d.name ?? d.sku;
 
@@ -81,7 +83,9 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
           {thumb ? (
             <Image src={thumb} alt="" fill sizes="80px" className="object-contain" />
           ) : (
-            <span className="absolute inset-0 grid place-items-center text-xs text-gray-400">Sin foto</span>
+            <span className="absolute inset-0 grid place-items-center text-center text-xs text-gray-400">
+              {d.unprocessed_images > 0 ? "Por procesar" : "Sin foto"}
+            </span>
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
@@ -99,11 +103,13 @@ export function DraftCard({ draft: d }: { draft: DraftListItem }) {
               <Badge tone="gray">Descartado</Badge>
             ) : complete ? (
               <Badge tone="green">Listo</Badge>
-            ) : d.is_empty ? (
+            ) : d.is_empty && !d.import_incomplete ? (
               <Badge tone="gray">Vacío</Badge>
             ) : (
               <>
-                {d.done_images < MIN_DONE_IMAGES && (
+                {d.import_incomplete && <Badge tone="red">Importación incompleta</Badge>}
+                {d.unprocessed_images > 0 && <Badge tone="gray">{d.unprocessed_images} por procesar</Badge>}
+                {d.done_images + d.unprocessed_images < MIN_DONE_IMAGES && (
                   <Badge tone="red">
                     {d.done_images}/{MIN_DONE_IMAGES} fotos
                   </Badge>

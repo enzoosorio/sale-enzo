@@ -6,6 +6,7 @@ const image = (over: Partial<Parameters<typeof ironBlockReason>[0]> = {}) => ({
   shot_role: "front" as const,
   status: "done" as const,
   original_key: "originals/polos/SE-0001/1.jpg",
+  cutout_quality: null,
   ironed_status: "none" as const,
   ironed_version: 0,
   updated_at: new Date(now - 1000).toISOString(),
@@ -20,6 +21,18 @@ describe("ironBlockReason", () => {
 
   it("never irons defect photos", () => {
     expect(ironBlockReason(image({ shot_role: "defect" }), now)).toMatch(/defectos/);
+  });
+
+  it("never irons logo or label close-ups", () => {
+    for (const shot_role of ["detail", "label"] as const) {
+      expect(ironBlockReason(image({ shot_role }), now)).toMatch(/tal cual/);
+    }
+  });
+
+  it("asks to go back to the cutout, or to redo a failed one, before generating", () => {
+    expect(ironBlockReason(image({ ironed_status: "accepted", ironed_version: 1 }), now)).toMatch(/Vuelve al recorte/);
+    const cutout_quality = { verdict: "failed", reasons: [], coverage: 0, bboxRatio: 0, edgeTouch: 0, softAlphaRatio: 0, components: 0, strayShare: 0 } as const;
+    expect(ironBlockReason(image({ cutout_quality: { ...cutout_quality, reasons: [] } }), now)).toMatch(/Rehaz el recorte/);
   });
 
   it("needs a processed photo", () => {

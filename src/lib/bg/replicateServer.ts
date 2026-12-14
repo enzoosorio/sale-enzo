@@ -18,7 +18,7 @@ interface Prediction {
 
 export type ReplicateResult =
   | { ok: true; png: ArrayBuffer }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; upstreamStatus?: number };
 
 const TERMINAL = new Set(["succeeded", "failed", "canceled"]);
 
@@ -43,21 +43,23 @@ export async function removeBackgroundViaReplicate(
   const dataUri = `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
 
   try {
-    let prediction = await readPrediction(
-      await doFetch(`${API}/predictions`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json", Prefer: `wait=${WAIT_SECONDS}` },
-        body: JSON.stringify({ version: opts.version, input: { image: dataUri } }),
-        signal: AbortSignal.timeout(WAIT_SECONDS * 1000 + REQUEST_TIMEOUT_MS),
-      }),
-    );
+    const initial = await doFetch(`${API}/predictions`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json", Prefer: `wait=${WAIT_SECONDS}` },
+      body: JSON.stringify({ version: opts.version, input: { image: dataUri } }),
+      signal: AbortSignal.timeout(WAIT_SECONDS * 1000 + REQUEST_TIMEOUT_MS),
+    });
+    if (!initial.ok) {
+      return { ok: false, status: 502, error: `Replicate request HTTP ${initial.status}`, upstreamStatus: initial.status };
+    }
+    let prediction = await readPrediction(initial);
 
     // Cold starts outlive the blocking wait: poll until it settles or the deadline hits.
     while (!TERMINAL.has(prediction.status ?? "") && prediction.urls?.get && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, POLL_EVERY_MS));
-      prediction = await readPrediction(
-        await doFetch(prediction.urls.get, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }),
-      );
+      const poll = await doFetch(prediction.urls.get, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!poll.ok) return { ok: false, status: 502, error: `Replicate poll HTTP ${poll.status}`, upstreamStatus: poll.status };
+      prediction = await readPrediction(poll);
     }
 
     const outputUrl = Array.isArray(prediction.output) ? prediction.output[0] : prediction.output;
@@ -75,7 +77,7 @@ export async function removeBackgroundViaReplicate(
     }
 
     const png = await doFetch(outputUrl, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    if (!png.ok) return { ok: false, status: 502, error: `Replicate output ${png.status}` };
+    if (!png.ok) return { ok: false, status: 502, error: `Replicate output ${png.status}`, upstreamStatus: png.status };
     return { ok: true, png: await png.arrayBuffer() };
   } catch (e) {
     return { ok: false, status: 502, error: e instanceof Error ? e.message : "Replicate request failed" };

@@ -98,6 +98,16 @@ describe("draftToPreview", () => {
     expect(card.item.price).toBe(39);
   });
 
+  it("uses an ironed rendition only after approval, and never for a close-up", () => {
+    const front = { ...img("a", 1, true, "done", "front"), ironed_web_key: "ironed-web/front-v1.webp" };
+    const mainUrl = (image: DraftImageRow) => draftToCard(draft, [image], url).variant.main_img_url;
+    expect(mainUrl({ ...front, ironed_status: "ready" })).toBe(url(front.cutout_web_key));
+    expect(mainUrl({ ...front, ironed_status: "accepted" })).toBe(url(front.ironed_web_key));
+    for (const shot_role of ["detail", "label", "defect"] as const) {
+      expect(mainUrl({ ...front, ironed_status: "accepted", shot_role })).toBe(url(front.cutout_web_key));
+    }
+  });
+
   it("detail never exposes private fields", () => {
     const detail = draftToDetail(draft, images, url);
     const json = JSON.stringify(detail);

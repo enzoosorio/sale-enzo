@@ -19,6 +19,8 @@ export interface IronCheckInput {
 export type IronCheckReason = "aspect" | "palette" | "cutout";
 
 export interface IronCheck {
+  /** The rendition was built from cutout pixels using the protected server pipeline. */
+  protected?: true;
   verdict: CutoutVerdict;
   reasons: IronCheckReason[];
   /** Relative change of width/height, 0-1. */

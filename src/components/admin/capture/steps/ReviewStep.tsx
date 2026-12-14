@@ -4,14 +4,37 @@ import { useState } from "react";
 import { AlertTriangle, ArrowRight, Check, Circle, ExternalLink } from "lucide-react";
 import { DraftPreview } from "@/components/admin/staging/DraftPreview";
 import { Section } from "@/components/admin/staging/fields";
-import { slotLabel } from "@/lib/capture/photoSlots";
+import type { PhotoRetouch } from "@/hooks/usePhotoRetouch";
+import { roleRank, slotLabel } from "@/lib/capture/photoSlots";
+import { isUnprocessed, unprocessedLabel } from "@/lib/capture/photoState";
 import { CONFIDENCE, unconfirmedFields } from "@/lib/catalog/confidence";
 import { fieldLabels, FIELD_LABEL, stepMissing, stepOfField, WIZARD_STEPS, type StepKey } from "@/lib/capture/wizardSteps";
 import { computePendingFields, DEFAULT_GENDER, GENDER_LABELS, type RequiredField } from "@/lib/catalog/schema";
 import { orderedDoneImages } from "@/lib/staging/draftToPreview";
-import type { DraftWithImages } from "@/types/staging";
+import type { DraftImageRow, DraftWithImages } from "@/types/staging";
+import { BottomSheet } from "../BottomSheet";
+import { IronBatch, ironablePhotos } from "../IronBatch";
+import { PhotoCompare } from "../PhotoCompare";
 
 const CHECKLIST = WIZARD_STEPS.filter((s) => s.key !== "review");
+
+const photoLabel = (photo: DraftImageRow) => `${photo.shot_role ? slotLabel(photo.shot_role) : "Foto sin asignar"} (#${photo.position})`;
+
+/** Every photo with something to look at, processed or not, main and slots first. */
+const reviewablePhotos = (images: DraftImageRow[]) =>
+  images
+    .filter((i) => i.original_key || (i.status === "done" && i.cutout_web_key))
+    .sort((a, b) => Number(b.is_main) - Number(a.is_main) || roleRank(a.shot_role) - roleRank(b.shot_role) || a.position - b.position);
+
+function photoNotes(photo: DraftImageRow): { text: string; attention: boolean } {
+  if (isUnprocessed(photo)) return { text: unprocessedLabel(photo), attention: true };
+  const notes = [
+    photo.needs_review && "Recorte dudoso",
+    photo.ironed_status === "ready" && "Planchado por revisar",
+    photo.ironed_status === "accepted" && "Planchado aceptado",
+  ].filter(Boolean);
+  return { text: notes.join(" · ") || "Ver foto", attention: photo.needs_review || photo.ironed_status === "ready" };
+}
 
 /** The suggested value as the owner can judge it here; null when only its own step can show it (ids). */
 function suggestedValue(draft: DraftWithImages, key: RequiredField): string | null {
@@ -27,14 +50,25 @@ export function ReviewStep({
   warnings,
   goTo,
   confirm,
+  retouch,
+  ironEnabled,
+  onChange,
 }: {
   draft: DraftWithImages;
   warnings: string[];
   goTo: (step: StepKey) => void;
   /** Accepts an AI suggestion as-is. */
   confirm: (key: RequiredField) => void;
+  retouch: PhotoRetouch;
+  ironEnabled: boolean;
+  onChange: () => void;
 }) {
   const [showPreview, setShowPreview] = useState(false);
+  const [photoId, setPhotoId] = useState<string | null>(null);
+  const photos = reviewablePhotos(draft.images);
+  const selectedPhoto = photos.find((photo) => photo.id === photoId);
+  const ironable = ironablePhotos(photos);
+  const waiting = photos.filter(isUnprocessed).length;
   const done = orderedDoneImages(draft.images).length;
   const published = draft.status === "published";
   const discarded = draft.status === "discarded";
@@ -50,14 +84,6 @@ export function ReviewStep({
     unsure: unconfirmed.filter((key) => stepOfField(key) === s.key),
   }));
   const pendingCount = rows.filter((r) => r.missing.length || r.unsure.length).length;
-
-  const photosToCheck = draft.images
-    .filter((i) => i.status === "done" && (i.needs_review || i.ironed_status === "ready"))
-    .map((i) => ({
-      id: i.id,
-      label: `${i.shot_role ? slotLabel(i.shot_role) : "Foto sin asignar"} (#${i.position})`,
-      why: i.needs_review ? "Recorte dudoso" : "Planchada sin decidir",
-    }));
 
   // The rest of the unsure suggestions (the required ones have their own section above).
   // category_id travels with subcategory_id (one picker), so it is listed once, as the latter.
@@ -89,10 +115,10 @@ export function ReviewStep({
       {discarded && <div className="rounded-2xl border border-gray-200 bg-gray-100 p-4 text-sm text-gray-700">Este borrador está descartado.</div>}
 
       <Section
-        title={pendingCount === 0 ? "Todo listo" : "Antes de publicar"}
+        title={pendingCount > 0 ? "Antes de publicar" : waiting > 0 ? "Casi listo" : "Todo listo"}
         subtitle={
           pendingCount === 0
-            ? "Revisa la vista previa y publica."
+            ? waiting > 0 ? "Solo falta que la PC procese las fotos." : "Revisa la vista previa y publica."
             : `${pendingCount} ${pendingCount === 1 ? "paso necesita" : "pasos necesitan"} algo.`
         }
       >
@@ -185,23 +211,54 @@ export function ReviewStep({
         </ul>
       )}
 
-      {photosToCheck.length > 0 && (
+      {photos.length > 0 && (
         <Section
-          title="Fotos por revisar"
-          subtitle="Un recorte dudoso o una versión planchada sin decidir. Ábrelas en el paso Fotos; no bloquean la publicación."
+          title="Revisión de fotos"
+          subtitle={
+            waiting > 0 && !locked
+              ? `${waiting} ${waiting === 1 ? "foto espera" : "fotos esperan"} que la PC ${waiting === 1 ? "la procese" : "las procese"}. Publicar espera a que terminen.`
+              : "Toca una foto para compararla con su original."
+          }
         >
-          <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-amber-200 bg-amber-50">
-            {photosToCheck.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                <span className="flex min-w-0 items-center gap-2 font-medium text-amber-900">
-                  <AlertTriangle className="h-4 w-4 shrink-0" /> {p.label}
-                </span>
-                <span className="shrink-0 text-xs text-amber-700">{p.why}</span>
-              </li>
-            ))}
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200 bg-white">
+            {photos.map((photo) => {
+              const notes = photoNotes(photo);
+              return (
+                <li key={photo.id}>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoId(photo.id)}
+                    className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-gray-50"
+                  >
+                    <span className="min-w-0 font-medium text-gray-900">{photoLabel(photo)}</span>
+                    <span className={`flex items-center gap-2 text-right text-xs ${notes.attention ? "text-amber-700" : "text-gray-600"}`}>
+                      {notes.text}
+                      <ArrowRight className="h-4 w-4 shrink-0" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </Section>
       )}
+      {ironEnabled && ironable.length > 0 && (
+        <Section title="Planchado de fotos" subtitle="Selecciona varias, compara cada resultado con su original y acepta o rechaza una por una.">
+          <IronBatch images={ironable} retouch={retouch} locked={locked} onOpen={setPhotoId} onChange={onChange} />
+        </Section>
+      )}
+      <BottomSheet open={!!selectedPhoto} title={selectedPhoto ? photoLabel(selectedPhoto) : "Foto"} onClose={() => setPhotoId(null)}>
+        {selectedPhoto && (
+          <PhotoCompare
+            key={selectedPhoto.id}
+            image={selectedPhoto}
+            locked={locked}
+            retouch={retouch}
+            ironEnabled={ironEnabled}
+            onChange={onChange}
+          />
+        )}
+      </BottomSheet>
 
       {aiSuggested.length > 0 && (
         <Section

@@ -17,7 +17,19 @@ export interface RetouchProvider {
   iron(input: RetouchImage): Promise<RetouchImage>;
 }
 
-/** Network or provider failure. Calls that fail are not billed by either provider. */
+/** ymin, xmin, ymax, xmax, normalized to 0–1000. */
+export type ProtectionBox = [number, number, number, number];
+
+/**
+ * A provider usable by protected ironing: it must also locate what ironing may
+ * never touch (logos, text, labels and real wear). The app only uses this one;
+ * plain providers are left for the offline evaluation script.
+ */
+export interface ProtectedRetouchProvider extends RetouchProvider {
+  protect(input: RetouchImage): Promise<ProtectionBox[]>;
+}
+
+/** Network or provider failure. */
 export class RetouchError extends Error {
   constructor(
     message: string,

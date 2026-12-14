@@ -2,22 +2,24 @@ import type { ProductDetailData } from "@/components/products/ProductDetailView"
 import type { WholeProductStructure } from "@/types/products/products";
 import type { DraftImageRow, DraftRow } from "@/types/staging";
 import { roleRank } from "@/lib/capture/photoSlots";
+import { photoTreatment } from "@/lib/capture/photoState";
 import { conditionLabel, DEFAULT_GENDER } from "@/lib/catalog/schema";
 
 type MediaUrl = (key: string | null) => string | null;
 
 type ShippableImage = Pick<
   DraftImageRow,
-  "cutout_key" | "cutout_web_key" | "ironed_status" | "ironed_key" | "ironed_web_key"
+  "cutout_key" | "cutout_web_key" | "ironed_status" | "ironed_key" | "ironed_web_key" | "shot_role"
 >;
 
 /**
  * R2 keys that actually ship for a photo: the ironed rendition once the owner
- * accepted it, otherwise the plain cutout. The original and the plain cutout stay
- * in R2 either way (the future ComfyUI pipeline starts from them).
+ * accepted it, otherwise the plain one. Close-ups (logo, label, defect) never
+ * ship ironed. The original and the plain rendition stay in R2 either way (the
+ * future ComfyUI pipeline starts from them).
  */
 export function shippedKeys(img: ShippableImage): { web: string | null; full: string | null } {
-  if (img.ironed_status === "accepted" && img.ironed_web_key) {
+  if (photoTreatment(img.shot_role) === "cutout" && img.ironed_status === "accepted" && img.ironed_web_key) {
     return { web: img.ironed_web_key, full: img.ironed_key ?? img.ironed_web_key };
   }
   return { web: img.cutout_web_key, full: img.cutout_key };
