@@ -90,8 +90,8 @@ async function evalIron(name: string, input: Buffer, provider: RetouchProvider):
     const [a, b] = await Promise.all([rgba(jpeg, 96), rgba(outJpeg, 96)]);
     const meta = await sharp(outJpeg).metadata();
     const check = compareIroned(
-      { width: a.width, height: a.height, colors: dominantColors(a.data) },
-      { width: meta.width ?? b.width, height: meta.height ?? b.height, colors: dominantColors(b.data) },
+      { width: a.width, height: a.height, colors: dominantColors(a.data, a.width) },
+      { width: meta.width ?? b.width, height: meta.height ?? b.height, colors: dominantColors(b.data, b.width) },
     );
     return { file, ms, note: `${check.verdict}${check.reasons.length ? ` (${check.reasons.join(", ")})` : ""} · paleta Δ${(check.paletteShift * 100).toFixed(0)}%` };
   } catch (e) {

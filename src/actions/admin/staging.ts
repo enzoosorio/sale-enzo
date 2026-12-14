@@ -309,7 +309,10 @@ async function applyMainImage(draftId: string, imageId: string): Promise<Result>
   if (error) return { success: false, error: error.message };
 
   const [main, ...secondary] = (data?.dominant_colors as string[] | null) ?? [];
-  if (main) await updateDraft(draftId, { main_color_hex: main, secondary_colors: secondary.slice(0, 3) });
+  // Colors the owner picked by hand are theirs: a new main photo does not overwrite them.
+  const { data: owned } = await staging().from("product_drafts").select("field_source").eq("id", draftId).maybeSingle();
+  const pickedByOwner = (owned?.field_source as Record<string, string> | null)?.main_color_hex === "user";
+  if (main && !pickedByOwner) await updateDraft(draftId, { main_color_hex: main, secondary_colors: secondary.slice(0, 3) });
   return { success: true, data: undefined };
 }
 

@@ -12,6 +12,7 @@ import {
   SIZES,
   type MetadataKey,
 } from "@/lib/catalog/schema";
+import { ColorSlots } from "../ColorSlots";
 import { ChipSelect, Disclosure, TextField } from "../controls";
 import type { StepProps } from "../types";
 
@@ -33,7 +34,7 @@ const META_LABEL: Record<MetadataKey, string> = {
 const PRIMARY_META: readonly MetadataKey[] = ["team", "technology", "material"];
 const SECONDARY_META = METADATA_KEYS.filter((k) => !PRIMARY_META.includes(k));
 
-export function VariantStep({ draft, locked, tone, set }: StepProps) {
+export function VariantStep({ draft, locked, tone, set, save }: StepProps) {
   const metadata = draft.metadata as Record<string, string>;
   const setMeta = (key: MetadataKey, v: string | null) => {
     const next = { ...metadata };
@@ -72,19 +73,7 @@ export function VariantStep({ draft, locked, tone, set }: StepProps) {
         <div className="space-y-5">{PRIMARY_META.map(metaField)}</div>
       </Section>
 
-      <div className="flex items-center gap-3">
-        <span className="text-sm font-medium text-gray-800">Color</span>
-        {draft.main_color_hex ? (
-          <>
-            <span className="h-8 w-8 rounded-full border border-gray-200" style={{ background: draft.main_color_hex }} title={draft.main_color_hex} />
-            {draft.secondary_colors.map((c) => (
-              <span key={c} className="h-5 w-5 rounded-full border border-gray-200" style={{ background: c }} title={c} />
-            ))}
-          </>
-        ) : (
-          <span className="text-sm text-gray-500">Se toma de la foto frontal.</span>
-        )}
-      </div>
+      <ColorSlots draft={draft} locked={locked} onChange={(colors) => save(colors)} />
 
       <Disclosure title="Más detalles" hint="Calce, tags y otros datos">
         <div className="grid grid-cols-2 gap-4">
