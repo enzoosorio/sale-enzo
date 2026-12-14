@@ -180,6 +180,7 @@ Si la marca no existe en la lista: brand = null y brand_unlisted = nombre tal cu
 # Tallas y fit
 - size: SOLO del texto de la etiqueta cosida (foto "etiqueta"; si no hay, la foto "detalle" que muestre la etiqueta). Copia el fragmento exacto de la talla en size_label_text (ej: "SIZE M", "TALLA L", "L/G").
   - Una etiqueta trae muchos códigos juntos. La talla es SOLO la que va junto a SIZE / TALLA / TAILLE / TAMANHO / SZ o la letra de talla aislada (XS, S, M, L, XL, XXL, XXXL; abreviaturas: SM=S, MD=M, LG=L, P=S, G=L, GG=XL; una etiqueta "MD/M/M" repite la misma talla M en varios idiomas: size = "M"). NO son talla: RN/CA/PA, números de estilo o lote, fechas, composición (%), país, lavado, medidas ("W32 L30", "32x30", "EU 48", "US 10", cm, pulgadas).
+  - Etiquetas Nike (Dri-FIT) y Under Armour: la talla es una letra suelta, a veces dentro de un círculo o caja, normalmente al pie de la etiqueta y debajo del bloque "MADE IN / FABRIQUÉ"; suele repetirse con equivalentes (ej. "L" y luego "G" = grande, "M"/"M", "MD/M/M"). Cuenta como talla aunque no diga "SIZE". Distingue la letra por su forma: S = curva doble, M = dos picos, L = una barra vertical con base horizontal, XL = X seguida de L; no confundas la letra con un logo, un número de lote o una flecha. Puede estar pequeña o en bajo contraste: si la letra se distingue por su forma, léela; si de verdad no se distingue, null.
   - En pantalones, "W32 L30" son cintura y largo (L = largo, no Large): sin letra de talla clara, size = null.
   - Si hay dos tallas distintas, o dudas entre dos, o el texto está borroso/cortado: size = null y size_label_text = null. Es mejor vacío que equivocado: el dueño la completa.
   - Nunca deduzcas la talla por la forma o el tamaño de la prenda.
@@ -342,7 +343,7 @@ export interface SizeConsensus {
   /** Set only when every read returned the same size. */
   size: DraftFields["size"];
   /** Per read: what it returned, with its cited evidence, so doubtful cases can be audited. */
-  reads: Array<{ size: DraftFields["size"]; evidence: string }>;
+  reads: Array<{ size: DraftFields["size"]; evidence: string; confidence?: number }>;
   status: "agreed" | "empty" | "doubtful";
 }
 
@@ -355,16 +356,19 @@ export async function extractSizeConsensus(
   openai: OpenAI,
   ctx: ExtractionContext,
   input: VisionExtractionInput,
-  opts: { reads?: number; model?: string } = {},
+  opts: { reads?: number; minConfidence?: number; model?: string } = {},
 ): Promise<SizeConsensus> {
   const runs = await Promise.all(
     Array.from({ length: opts.reads ?? 2 }, () => extractFromPhotos(openai, ctx, input, opts.model)),
   );
-  const reads = runs.map((r) => ({ size: r.fields.size ?? null, evidence: r.evidence.size ?? "" }));
+  const reads = runs.map((r) => ({ size: r.fields.size ?? null, evidence: r.evidence.size ?? "", confidence: r.confidence.size ?? 0 }));
   const sizes = new Set(reads.map((r) => r.size));
   if (sizes.size === 1) {
     const [only] = [...sizes];
-    return { size: only, reads, status: only ? "agreed" : "empty" };
+    // Every read must also be sure of it (>= minConfidence, 0.9 by default).
+    const sure = reads.every((r) => r.confidence >= (opts.minConfidence ?? 0.9));
+    if (only && sure) return { size: only, reads, status: "agreed" };
+    return { size: null, reads, status: only ? "doubtful" : "empty" };
   }
   return { size: null, reads, status: "doubtful" };
 }

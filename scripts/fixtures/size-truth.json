@@ -1,0 +1,77 @@
+[
+    {
+        "draft":  "e4e80f37-70ca-8253-ab4d-bd483b616ab0",
+        "sku":  "SE-0011",
+        "size":  null
+    },
+    {
+        "draft":  "92caac17-d936-85de-89a5-7d64c819fa34",
+        "sku":  "SE-0013",
+        "size":  "S"
+    },
+    {
+        "draft":  "6eacc4fa-451b-8e87-81b9-d3f324c965f2",
+        "sku":  "SE-0015",
+        "size":  "L"
+    },
+    {
+        "draft":  "3e2e8b9c-1256-8986-95f1-26e376f3ee45",
+        "sku":  "SE-0017",
+        "size":  "S"
+    },
+    {
+        "draft":  "d26bb600-3892-8494-87bc-de61e9816579",
+        "sku":  "SE-0019",
+        "size":  "M"
+    },
+    {
+        "draft":  "16cbddf6-489f-8d28-abbf-1e072d78bbd0",
+        "sku":  "SE-0021",
+        "size":  "M"
+    },
+    {
+        "draft":  "d6c655f0-c824-8053-9ecf-bd41f02fc696",
+        "sku":  "SE-0023",
+        "size":  "L"
+    },
+    {
+        "draft":  "ec6f8665-0abf-89cf-b291-abfe20497f93",
+        "sku":  "SE-0025",
+        "size":  "M"
+    },
+    {
+        "draft":  "551323dd-fa43-8902-9afa-5af23f6c9bd8",
+        "sku":  "SE-0027",
+        "size":  "L"
+    },
+    {
+        "draft":  "b58be837-688d-8ef6-a701-94bb4ab97775",
+        "sku":  "SE-0029",
+        "size":  "M"
+    },
+    {
+        "draft":  "69e5cb61-b2fb-8ab8-a7bd-55ee935a3fab",
+        "sku":  "SE-0031",
+        "size":  "M"
+    },
+    {
+        "draft":  "e7e16e34-d8d8-8090-8a38-7a491fe1d99f",
+        "sku":  "SE-0033",
+        "size":  "L"
+    },
+    {
+        "draft":  "0ad0a1ae-d562-8f9d-b3b1-07798bb83b41",
+        "sku":  "SE-0035",
+        "size":  "M"
+    },
+    {
+        "draft":  "ca64a614-674a-8c69-9f2f-65375a3eafb4",
+        "sku":  "SE-0037",
+        "size":  null
+    },
+    {
+        "draft":  "aecc4883-bc12-863f-a764-762c829c0d9a",
+        "sku":  "SE-0039",
+        "size":  "M"
+    }
+]
