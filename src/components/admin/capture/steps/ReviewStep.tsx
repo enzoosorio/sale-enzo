@@ -247,6 +247,13 @@ export function ReviewStep({
           <IronBatch images={ironable} retouch={retouch} locked={locked} onOpen={setPhotoId} onChange={onChange} />
         </Section>
       )}
+      {!ironEnabled && ironable.length > 0 && (
+        <Section title="Planchado de fotos" subtitle="Desactivado en este servidor.">
+          <p className="text-sm text-gray-600">
+            Define <code>CAPTURE_PROTECTED_IRON=true</code> y <code>GEMINI_API_KEY</code> en las variables de entorno y vuelve a desplegar.
+          </p>
+        </Section>
+      )}
       <BottomSheet open={!!selectedPhoto} title={selectedPhoto ? photoLabel(selectedPhoto) : "Foto"} onClose={() => setPhotoId(null)}>
         {selectedPhoto && (
           <PhotoCompare
