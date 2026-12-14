@@ -30,7 +30,7 @@ async function main() {
   const { extractFromPhotos: current } = await import("../src/lib/catalog/visionExtract");
   const oldPath = path.resolve("src/lib/catalog/visionExtract.old.ts");
   const hasOld = await access(oldPath).then(() => true, () => false);
-  const previous = hasOld ? (await import("../src/lib/catalog/visionExtract.old")).extractFromPhotos : null;
+  const previous = hasOld ? ((await import(/* @vite-ignore */ oldPath)) as typeof import("../src/lib/catalog/visionExtract")).extractFromPhotos : null;
 
   const { data, error } = await db
     .schema("staging")
