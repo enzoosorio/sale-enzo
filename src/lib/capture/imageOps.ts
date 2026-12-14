@@ -48,53 +48,7 @@ export function fitWithin(width: number, height: number, maxSide: number): { wid
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
-const toHex = (r: number, g: number, b: number) =>
-  "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
-
-/**
- * Dominant colors via k-means over opaque pixels (alpha > 200).
- * Returns hex colors ordered by cluster size; clusters under `minShare` are dropped.
- * Deterministic: centroids are seeded from evenly spaced samples.
- */
-export function dominantColors(data: Uint8ClampedArray, k = 4, iterations = 12, minShare = 0.05): string[] {
-  const pixels: number[][] = [];
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] > 200) pixels.push([data[i], data[i + 1], data[i + 2]]);
-  }
-  if (pixels.length === 0) return [];
-
-  const clusters = Math.min(k, pixels.length);
-  let centroids = Array.from({ length: clusters }, (_, c) => [
-    ...pixels[Math.floor(((c + 0.5) * pixels.length) / clusters)],
-  ]);
-  const assignment = new Int32Array(pixels.length);
-
-  for (let it = 0; it < iterations; it++) {
-    const sums = centroids.map(() => [0, 0, 0, 0]);
-    for (let p = 0; p < pixels.length; p++) {
-      const [r, g, b] = pixels[p];
-      let best = 0, bestDist = Infinity;
-      for (let c = 0; c < centroids.length; c++) {
-        const [cr, cg, cb] = centroids[c];
-        const d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
-        if (d < bestDist) { bestDist = d; best = c; }
-      }
-      assignment[p] = best;
-      sums[best][0] += r; sums[best][1] += g; sums[best][2] += b; sums[best][3]++;
-    }
-    centroids = sums.map((s, c) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : centroids[c]));
-  }
-
-  const counts = new Array(centroids.length).fill(0);
-  for (const a of assignment) counts[a]++;
-
-  return centroids
-    .map((c, i) => ({ hex: toHex(c[0], c[1], c[2]), share: counts[i] / pixels.length }))
-    .filter((c) => c.share >= minShare)
-    .sort((a, b) => b.share - a.share)
-    .map((c) => c.hex)
-    .filter((hex, i, all) => all.indexOf(hex) === i);
-}
+export { dominantColors } from "./palette";
 
 // ---------------------------------------------------------------------------
 // Close-ups: is the backdrop visible, and did the mask punch holes in the subject?

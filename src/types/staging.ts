@@ -59,6 +59,8 @@ export interface DraftImageRow {
   ironed_web_key: string | null;
   ironed_provider: string | null;
   ironed_version: number;
+  /** ironed_version at the owner's last reset; attempts counted = ironed_version - this */
+  iron_attempts_base: number;
   ironed_check: IronCheck | null;
   status: DraftImageStatus;
   error: string | null;

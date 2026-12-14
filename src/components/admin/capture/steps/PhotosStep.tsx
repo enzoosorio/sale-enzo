@@ -17,6 +17,7 @@ import { mediaUrlStamped } from "@/lib/images/media";
 import { shippedKeys } from "@/lib/staging/draftToPreview";
 import type { DraftImageRow, DraftWithImages } from "@/types/staging";
 import { BottomSheet } from "../BottomSheet";
+import { IronBatch, ironablePhotos } from "../IronBatch";
 import { PhotoCompare } from "../PhotoCompare";
 import { SlotArt } from "../slotArt";
 
@@ -97,6 +98,7 @@ export function PhotosStep({ draft, locked, queue, retouch, ironEnabled, onChang
   const sheetImage = draft.images.find((image) => image.id === (sheetJob?.imageId ?? selection?.imageId));
   const sheetRole = sheetImage ? sheetImage.shot_role : (sheetJob?.role ?? null);
   const sheetBusy = isJobActive(sheetImage ? retouch.jobs[sheetImage.id] : undefined);
+  const ironable = ironablePhotos(draft.images);
   const unassigned = itemsFor(null);
   const extras = itemsFor("extra");
   const renderTile = (slot: PhotoSlot, item: Item | undefined) => {
@@ -122,6 +124,31 @@ export function PhotosStep({ draft, locked, queue, retouch, ironEnabled, onChang
           ))}
         </div>
       </Section>
+
+      {ironable.length > 0 && (
+        <Section
+          title="Planchado de fotos"
+          subtitle="Frente y espalda: selecciona las que quieras, compara cada resultado con su original y acepta o rechaza una por una."
+        >
+          {ironEnabled ? (
+            <IronBatch
+              images={ironable}
+              retouch={retouch}
+              locked={locked}
+              onOpen={(imageId) => setSelection({ imageId })}
+              onChange={onChange}
+            />
+          ) : (
+            <p className="text-sm text-gray-600">
+              Planchado desactivado en este servidor. Define <code>CAPTURE_PROTECTED_IRON=true</code> y <code>GEMINI_API_KEY</code> en las
+              variables de entorno y vuelve a desplegar.
+            </p>
+          )}
+          <p className="mt-3 text-xs text-gray-600">
+            Las fotos de detalle, etiqueta y defecto no se planchan: se publican tal cual para que los logos, el texto y el desgaste real no cambien.
+          </p>
+        </Section>
+      )}
 
       <section className="space-y-4">
         <h3 className="text-sm font-medium text-gray-800">

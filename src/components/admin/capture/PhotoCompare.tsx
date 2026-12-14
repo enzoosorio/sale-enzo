@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { Loader2, RotateCw, Sparkles } from "lucide-react";
-import { decideIroned } from "@/actions/admin/staging";
+import { decideIroned, resetIronAttempts } from "@/actions/admin/staging";
 import { useOriginalUrl } from "@/hooks/useOriginalUrl";
 import { isJobActive, type PhotoRetouch } from "@/hooks/usePhotoRetouch";
 import type { IronJobState } from "@/lib/retouch/ironQueue";
@@ -12,7 +12,7 @@ import type { CutoutReason } from "@/lib/capture/imageOps";
 import type { IronCheckReason } from "@/lib/capture/ironCheck";
 import { isUnprocessed, photoTreatment, unprocessedLabel } from "@/lib/capture/photoState";
 import { mediaUrlStamped } from "@/lib/images/media";
-import { ironBlockReason, MAX_IRON_GENERATIONS } from "@/lib/retouch/rules";
+import { ironAttemptsLeft, ironBlockReason, MAX_IRON_GENERATIONS } from "@/lib/retouch/rules";
 import type { DraftImageRow } from "@/types/staging";
 
 gsap.registerPlugin(useGSAP);
@@ -99,7 +99,7 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
   const ironable = !closeUp && !waiting;
   const hasIroned = ironable && !!image.ironed_web_key && ["ready", "accepted", "rejected"].includes(image.ironed_status);
   const blocked = ironBlockReason(image) ?? (!image.cutout_key ? "La foto necesita un recorte." : null);
-  const left = Math.max(0, MAX_IRON_GENERATIONS - image.ironed_version);
+  const left = ironAttemptsLeft(image);
 
   useGSAP(
     () => {
@@ -117,6 +117,17 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
   const ironed = mediaUrlStamped(image.ironed_web_key, `v${image.ironed_version}`);
   const canHighlight = hasIroned && !!image.ironed_check?.protected && !!cutout;
   const src = tab === "original" ? original.url : tab === "ironed" ? ironed : cutout;
+
+  const resetAttempts = () =>
+    startDecide(async () => {
+      setDecisionError(null);
+      const result = await resetIronAttempts(image.id);
+      if (!result.success) {
+        setDecisionError(result.error);
+        return;
+      }
+      onChange();
+    });
 
   const decide = (decision: "accepted" | "rejected") =>
     startDecide(async () => {
@@ -282,6 +293,16 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
                 </button>
               )}
               <p className="text-xs text-gray-600">{blocked ?? `Intentos disponibles: ${left}. Gemini cobra por el procesamiento.`}</p>
+              {image.ironed_version > 0 && left < MAX_IRON_GENERATIONS && (
+                <button
+                  type="button"
+                  disabled={busy || deciding}
+                  onClick={resetAttempts}
+                  className="flex min-h-10 w-full items-center justify-center rounded-xl border border-gray-200 text-xs font-medium text-gray-800 disabled:opacity-40"
+                >
+                  Reiniciar intentos
+                </button>
+              )}
             </>
           )}
 

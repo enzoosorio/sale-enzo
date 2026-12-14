@@ -65,6 +65,7 @@ const img = (
   ironed_web_key: null,
   ironed_provider: null,
   ironed_version: 0,
+  iron_attempts_base: 0,
   ironed_check: null,
   status,
   error: null,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alphaBoundingBox, assessCutout, backdropShare, betterVerdict, dominantColors, fillEnclosedHoles, fitWithin } from "./imageOps";
+import { alphaBoundingBox, assessCutout, backdropShare, betterVerdict, fillEnclosedHoles, fitWithin } from "./imageOps";
 
 describe("close-up helpers", () => {
   it("ignores edge contact for close-ups only", () => {
@@ -53,15 +53,6 @@ describe("fitWithin", () => {
   it("never upscales", () => {
     expect(fitWithin(800, 600, 1600)).toEqual({ width: 800, height: 600 });
     expect(fitWithin(4032, 3024, 1600)).toEqual({ width: 1600, height: 1200 });
-  });
-});
-
-describe("dominantColors", () => {
-  it("orders by share and ignores transparent pixels", () => {
-    const data = image(10, 10, (x) =>
-      x < 7 ? [255, 102, 0, 255] : x < 9 ? [0, 0, 128, 255] : [0, 255, 0, 0],
-    );
-    expect(dominantColors(data, 3)).toEqual(["#ff6600", "#000080"]);
   });
 });
 

@@ -137,7 +137,9 @@ describe("buildVisionSystemPrompt", () => {
     expect(prompt).toContain("catalogador visual");
     expect(prompt).toContain(`subcategory_id "${SHORT}"`);
     expect(prompt).toContain("NO infieras price");
-    expect(prompt).toContain("fotos de etiqueta");
+    expect(prompt).toContain("etiqueta cosida");
+    expect(prompt).toContain("W32 L30");
+    expect(prompt).toContain("nunca \"polera\"");
   });
 
   it("appends few-shot examples and owner corrections when provided", () => {

@@ -1,15 +1,25 @@
 import { photoTreatment } from "@/lib/capture/photoState";
 import type { DraftImageRow } from "@/types/staging";
 
-/** Paid generations allowed per photo: the first, plus one retry if the owner didn't like it. */
-export const MAX_IRON_GENERATIONS = 2;
+/** Paid generations allowed per photo between owner resets: the first, plus two retries. */
+export const MAX_IRON_GENERATIONS = 3;
 /** A "pending" ironing older than this is a crashed attempt, not a running one. */
 export const STALE_PENDING_MS = 5 * 60_000;
 
 type IronCandidate = Pick<
   DraftImageRow,
-  "shot_role" | "status" | "original_key" | "cutout_quality" | "ironed_status" | "ironed_version" | "updated_at"
+  "shot_role" | "status" | "original_key" | "cutout_quality" | "ironed_status" | "ironed_version" | "iron_attempts_base" | "updated_at"
 >;
+
+/**
+ * Generations that count toward the cap. ironed_version only grows (it names the R2 keys and stamps
+ * the cache URLs); the owner's reset moves iron_attempts_base up to it instead.
+ */
+export const ironAttemptsUsed = (image: Pick<DraftImageRow, "ironed_version" | "iron_attempts_base">) =>
+  Math.max(0, image.ironed_version - image.iron_attempts_base);
+
+export const ironAttemptsLeft = (image: Pick<DraftImageRow, "ironed_version" | "iron_attempts_base">) =>
+  Math.max(0, MAX_IRON_GENERATIONS - ironAttemptsUsed(image));
 
 /**
  * Why a photo can't be ironed right now, in words for the owner; null when it can.
@@ -26,7 +36,7 @@ export function ironBlockReason(image: IronCandidate, now = Date.now()): string 
   if (image.ironed_status === "pending" && now - Date.parse(image.updated_at) < STALE_PENDING_MS) {
     return "Ya se está planchando esta foto.";
   }
-  if (image.ironed_version >= MAX_IRON_GENERATIONS) {
+  if (ironAttemptsUsed(image) >= MAX_IRON_GENERATIONS) {
     return `Ya usaste las ${MAX_IRON_GENERATIONS} generaciones de esta foto.`;
   }
   return null;

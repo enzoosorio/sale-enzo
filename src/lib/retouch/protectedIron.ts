@@ -92,7 +92,7 @@ export async function encodeProtectedIron({ pixels, width, height }: Awaited<Ret
     image.clone().webp({ lossless: true }).toBuffer(),
     image.resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
       .webp({ lossless: true }).toBuffer(),
-    image.clone().resize({ width: 96, height: 96, fit: "inside", withoutEnlargement: true }).raw().toBuffer()
-      .then((thumb) => dominantColors(new Uint8ClampedArray(thumb))),
+    image.clone().resize({ width: 96, height: 96, fit: "inside", withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true })
+      .then((thumb) => dominantColors(new Uint8ClampedArray(thumb.data), thumb.info.width)),
   ]);
 }

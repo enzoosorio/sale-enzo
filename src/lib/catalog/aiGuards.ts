@@ -60,6 +60,10 @@ const SIZE_ALIASES: Record<string, Size> = {
   "2XL": "XXL",
   "3XL": "XXXL",
   MEDIUM: "M",
+  // Abbreviations printed on US/Canadian labels ("MD/M/M")
+  SM: "S",
+  MD: "M",
+  LG: "L",
 };
 
 /** Youth sizes reuse the adult letters but don't mean the same thing. */
