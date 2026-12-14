@@ -34,7 +34,7 @@ export async function encodeServerCutout(png: ArrayBuffer, options: CutoutOption
   const [full, web, thumb] = await Promise.all([
     cropped.clone().webp({ quality: 90 }).toBuffer(),
     cropped.clone().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer(),
-    cropped.clone().resize(96, 96, { fit: "inside", withoutEnlargement: true }).toBuffer(),
+    cropped.clone().resize(128, 128, { fit: "inside", withoutEnlargement: true }).toBuffer({ resolveWithObject: true }),
   ]);
   return {
     full,
@@ -44,7 +44,7 @@ export async function encodeServerCutout(png: ArrayBuffer, options: CutoutOption
       height: box.height,
       bytes_cutout: full.byteLength,
       bytes_web: web.byteLength,
-      dominant_colors: dominantColors(new Uint8ClampedArray(thumb)),
+      dominant_colors: dominantColors(new Uint8ClampedArray(thumb.data), thumb.info.width),
       cutout_quality: quality,
       needs_review: quality.verdict !== "ok",
     },
