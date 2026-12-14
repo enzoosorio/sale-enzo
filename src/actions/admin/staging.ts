@@ -358,6 +358,35 @@ export async function decideIroned(
   return { success: true, data: data as DraftImageRow };
 }
 
+/**
+ * Gives a photo its ironing attempts back. ironed_version is NOT touched: it names the immutable
+ * R2 keys and stamps the cache URLs, so it only grows. The reset moves the counted base up to it.
+ */
+export async function resetIronAttempts(imageId: string): Promise<Result<DraftImageRow>> {
+  if (!(await getAdminUserId())) return unauthorized;
+  const { data: current } = await staging().from("draft_images").select("*").eq("id", imageId).maybeSingle();
+  const image = current as DraftImageRow | null;
+  if (!image) return { success: false, error: "Image not found" };
+  if (image.ironed_status === "pending") return { success: false, error: "La foto se está planchando ahora" };
+  const { data: draft } = await staging().from("product_drafts").select("status").eq("id", image.draft_id).maybeSingle();
+  if (!draft || draft.status === "published" || draft.status === "discarded") {
+    return { success: false, error: "El borrador está cerrado" };
+  }
+
+  // Compare-and-set on the version read: a generation that started meanwhile keeps its own count.
+  const { data, error } = await staging()
+    .from("draft_images")
+    .update({ iron_attempts_base: image.ironed_version })
+    .eq("id", imageId)
+    .eq("ironed_version", image.ironed_version)
+    .select("*")
+    .maybeSingle();
+  if (error || !data) return { success: false, error: error?.message ?? "La foto cambió. Vuelve a intentarlo." };
+
+  revalidatePath(`/admin/staging/${image.draft_id}`);
+  return { success: true, data: data as DraftImageRow };
+}
+
 export async function setMainDraftImage(draftId: string, imageId: string): Promise<Result> {
   if (!(await getAdminUserId())) return unauthorized;
   const res = await applyMainImage(draftId, imageId);

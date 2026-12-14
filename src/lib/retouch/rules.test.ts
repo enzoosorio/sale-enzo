@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ironBlockReason, MAX_IRON_GENERATIONS, STALE_PENDING_MS } from "./rules";
+import { ironAttemptsLeft, ironBlockReason, MAX_IRON_GENERATIONS, STALE_PENDING_MS } from "./rules";
 
 const now = Date.parse("2026-10-12T12:00:00Z");
 const image = (over: Partial<Parameters<typeof ironBlockReason>[0]> = {}) => ({
@@ -9,6 +9,7 @@ const image = (over: Partial<Parameters<typeof ironBlockReason>[0]> = {}) => ({
   cutout_quality: null,
   ironed_status: "none" as const,
   ironed_version: 0,
+  iron_attempts_base: 0,
   updated_at: new Date(now - 1000).toISOString(),
   ...over,
 });
@@ -46,7 +47,16 @@ describe("ironBlockReason", () => {
     expect(ironBlockReason(image({ ironed_status: "pending", ironed_version: 1, updated_at: stale }), now)).toBeNull();
   });
 
-  it("caps paid generations", () => {
-    expect(ironBlockReason(image({ ironed_version: MAX_IRON_GENERATIONS }), now)).toMatch(/generaciones/);
+  it("caps paid generations at 3", () => {
+    expect(MAX_IRON_GENERATIONS).toBe(3);
+    expect(ironBlockReason(image({ ironed_version: 2 }), now)).toBeNull();
+    expect(ironBlockReason(image({ ironed_version: 3 }), now)).toMatch(/generaciones/);
+  });
+
+  it("counts only the attempts since the last reset, while the version keeps growing", () => {
+    expect(ironBlockReason(image({ ironed_version: 3, iron_attempts_base: 3 }), now)).toBeNull();
+    expect(ironAttemptsLeft(image({ ironed_version: 3, iron_attempts_base: 3 }))).toBe(3);
+    expect(ironAttemptsLeft(image({ ironed_version: 5, iron_attempts_base: 3 }))).toBe(1);
+    expect(ironBlockReason(image({ ironed_version: 6, iron_attempts_base: 3 }), now)).toMatch(/generaciones/);
   });
 });

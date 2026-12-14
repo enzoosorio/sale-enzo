@@ -13,7 +13,7 @@ import { computePendingFields, DEFAULT_GENDER, GENDER_LABELS, type RequiredField
 import { orderedDoneImages } from "@/lib/staging/draftToPreview";
 import type { DraftImageRow, DraftWithImages } from "@/types/staging";
 import { BottomSheet } from "../BottomSheet";
-import { IronBatch, ironablePhotos } from "../IronBatch";
+import { ironablePhotos } from "../IronBatch";
 import { PhotoCompare } from "../PhotoCompare";
 
 const CHECKLIST = WIZARD_STEPS.filter((s) => s.key !== "review");
@@ -242,16 +242,23 @@ export function ReviewStep({
           </ul>
         </Section>
       )}
-      {ironEnabled && ironable.length > 0 && (
-        <Section title="Planchado de fotos" subtitle="Selecciona varias, compara cada resultado con su original y acepta o rechaza una por una.">
-          <IronBatch images={ironable} retouch={retouch} locked={locked} onOpen={setPhotoId} onChange={onChange} />
-        </Section>
-      )}
-      {!ironEnabled && ironable.length > 0 && (
-        <Section title="Planchado de fotos" subtitle="Desactivado en este servidor.">
-          <p className="text-sm text-gray-600">
-            Define <code>CAPTURE_PROTECTED_IRON=true</code> y <code>GEMINI_API_KEY</code> en las variables de entorno y vuelve a desplegar.
-          </p>
+      {ironable.length > 0 && (
+        <Section title="Planchado de fotos" subtitle="Se hace en el paso Fotos. Aquí solo el resumen.">
+          <ul className="space-y-1 text-sm text-gray-700">
+            <li>Aceptadas: {ironable.filter((i) => i.ironed_status === "accepted").length}</li>
+            <li className={ironable.some((i) => i.ironed_status === "ready") ? "font-medium text-amber-700" : undefined}>
+              Por decidir: {ironable.filter((i) => i.ironed_status === "ready").length}
+            </li>
+            <li>Sin planchar o rechazadas (se usa el recorte): {ironable.filter((i) => i.ironed_status !== "accepted" && i.ironed_status !== "ready").length}</li>
+          </ul>
+          {!ironEnabled && <p className="mt-2 text-sm text-gray-600">Planchado desactivado en este servidor.</p>}
+          <button
+            type="button"
+            onClick={() => goTo("photos")}
+            className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-medium text-gray-900"
+          >
+            Ir a Fotos <ArrowRight className="h-4 w-4" />
+          </button>
         </Section>
       )}
       <BottomSheet open={!!selectedPhoto} title={selectedPhoto ? photoLabel(selectedPhoto) : "Foto"} onClose={() => setPhotoId(null)}>
