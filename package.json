@@ -18,6 +18,7 @@
     "search:reindex": "tsx scripts/reindex-search.ts",
     "search:eval": "tsx scripts/eval-search.ts",
     "photos:eval": "tsx scripts/eval-photos.ts",
+    "colors:recompute": "tsx scripts/recompute-colors.ts",
     "photos:process": "node --conditions=react-server --import tsx scripts/process-photos.ts",
     "iron:lab": "tsx scripts/iron-lab/server.ts",
     "ingest:prepare": "tsx scripts/ingest/prepare.ts",

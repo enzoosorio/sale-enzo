@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { dominantColors, hexToRgb, labToRgb, rgbToLab } from "./palette";
 
 type Rgba = [number, number, number, number];
@@ -86,6 +86,14 @@ describe("dominantColors", () => {
     const polo = garment(() => [220, 209, 206]);
     const [r, g, b] = hexToRgb(dominantColors(polo, SIZE)[0])!;
     expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("dark tinted colors", () => {
+  it("keeps the blue of a navy instead of calling it grey", () => {
+    const navy = garment(() => [40, 46, 62]);
+    const [r, , b] = hexToRgb(dominantColors(navy, SIZE)[0])!;
+    expect(b - r).toBeGreaterThan(10);
   });
 });
 

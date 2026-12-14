@@ -48,6 +48,8 @@ export function labToRgb(L: number, a: number, b: number): [number, number, numb
 
 /** Below this Lab chroma a color is a neutral (white/grey/black) whose tint is just the photo's white balance. */
 const NEUTRAL_CHROMA = 8;
+/** Dark colors are naturally low in chroma (a navy or charcoal): only light ones are read as white-balance cast. */
+const NEUTRAL_MIN_LIGHTNESS = 65;
 
 /** Lightness counts less than hue: a shadow is the same cloth, a different hue is not. */
 const L_WEIGHT = 0.4;
@@ -194,7 +196,7 @@ export function dominantColors(data: Uint8ClampedArray, width: number, options: 
     };
     const [r, g, b] = [median(0), median(1), median(2)];
     const [L, la, lb] = rgbToLab(r, g, b);
-    if (Math.hypot(la, lb) < NEUTRAL_CHROMA) return toHex(...labToRgb(L, 0, 0));
+    if (L > NEUTRAL_MIN_LIGHTNESS && Math.hypot(la, lb) < NEUTRAL_CHROMA) return toHex(...labToRgb(L, 0, 0));
     return toHex(r, g, b);
   });
   return colors.filter((hex, i) => colors.indexOf(hex) === i);
