@@ -337,3 +337,34 @@ export async function extractFromPhotos(
     evidence,
   };
 }
+
+export interface SizeConsensus {
+  /** Set only when every read returned the same size. */
+  size: DraftFields["size"];
+  /** Per read: what it returned, with its cited evidence, so doubtful cases can be audited. */
+  reads: Array<{ size: DraftFields["size"]; evidence: string }>;
+  status: "agreed" | "empty" | "doubtful";
+}
+
+/**
+ * Reads the size several times and keeps it only if every read agrees: the model is
+ * not fully stable on tricky labels, and a wrong size is worse than an empty one.
+ * "doubtful" = some reads returned a size and others didn't or disagreed.
+ */
+export async function extractSizeConsensus(
+  openai: OpenAI,
+  ctx: ExtractionContext,
+  input: VisionExtractionInput,
+  opts: { reads?: number; model?: string } = {},
+): Promise<SizeConsensus> {
+  const runs = await Promise.all(
+    Array.from({ length: opts.reads ?? 2 }, () => extractFromPhotos(openai, ctx, input, opts.model)),
+  );
+  const reads = runs.map((r) => ({ size: r.fields.size ?? null, evidence: r.evidence.size ?? "" }));
+  const sizes = new Set(reads.map((r) => r.size));
+  if (sizes.size === 1) {
+    const [only] = [...sizes];
+    return { size: only, reads, status: only ? "agreed" : "empty" };
+  }
+  return { size: null, reads, status: "doubtful" };
+}

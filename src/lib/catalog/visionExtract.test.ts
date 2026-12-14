@@ -162,6 +162,28 @@ describe("buildVisionSystemPrompt", () => {
   });
 });
 
+describe("extractSizeConsensus", () => {
+  const reply = (size: string | null) => ({
+    choices: [{ message: { content: JSON.stringify({ ...visionRaw, size, size_label_text: size, confidence: { ...visionRaw.confidence, size: 0.95 } }) } }],
+  });
+  const run = (...sizes: Array<string | null>) => {
+    const create = vi.fn();
+    for (const s of sizes) create.mockResolvedValueOnce(reply(s));
+    return extractSizeConsensus({ chat: { completions: { create } } } as unknown as OpenAI, ctx, visionInput, { reads: sizes.length, model: "m" });
+  };
+
+  it("keeps the size only when every read agrees", async () => {
+    expect(await run("M", "M")).toMatchObject({ size: "M", status: "agreed" });
+  });
+  it("drops it when reads disagree or one comes back empty", async () => {
+    expect(await run("M", "L")).toMatchObject({ size: null, status: "doubtful" });
+    expect(await run("S", null)).toMatchObject({ size: null, status: "doubtful" });
+  });
+  it("reports empty when no read finds one", async () => {
+    expect(await run(null, null)).toMatchObject({ size: null, status: "empty" });
+  });
+});
+
 describe("extractFromPhotos", () => {
   it("sends role-aware image_url parts and returns fields, confidence and evidence", async () => {
     const create = vi.fn().mockResolvedValue({ choices: [{ message: { content: JSON.stringify(visionRaw) } }] });
