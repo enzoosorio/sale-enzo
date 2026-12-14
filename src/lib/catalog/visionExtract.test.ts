@@ -1,10 +1,10 @@
-import {
-  extractSizeConsensus, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type OpenAI from "openai";
 import {
   buildVisionResponseSchema,
   buildVisionSystemPrompt,
   extractFromPhotos,
+  extractSizeConsensus,
   VISION_FIELD_KEYS,
   withDerivedCategory,
   type VisionExtractionInput,
