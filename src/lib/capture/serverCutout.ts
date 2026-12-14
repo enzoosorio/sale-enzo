@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { applyBackdropKey, keyBackdrop } from "./backdropKey";
 import { alphaBoundingBox, assessCutout, dominantColors, fillEnclosedHoles } from "./imageOps";
 
 export function prepareCutoutInput(bytes: Uint8Array) {
@@ -22,7 +23,11 @@ export async function encodeServerCutout(png: ArrayBuffer, options: CutoutOption
     const rgb = options.source
       ? await sharp(options.source).resize(width, height, { fit: "fill" }).removeAlpha().raw().toBuffer()
       : undefined;
-    fillEnclosedHoles(new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), width, height, rgb);
+    const rgba = new Uint8ClampedArray(data.buffer, data.byteOffset, data.length);
+    fillEnclosedHoles(rgba, width, height, rgb);
+    // BiRefNet keeps backdrop that the garment encloses; the backdrop is a known green, so key it out by colour.
+    const key = keyBackdrop(rgba, width, height);
+    if (key.share > 0) applyBackdropKey(rgba, width, height, key);
   }
   const raw = sharp(data, { raw: { width, height, channels: 4 } });
   const scan = await raw.clone().resize(512, 512, { fit: "inside", withoutEnlargement: true })

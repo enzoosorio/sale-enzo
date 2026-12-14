@@ -13,9 +13,10 @@ describe("local photo renditions", () => {
         const cloth = x >= 40; // left third is backdrop
         const logo = x >= 60 && x < 80 && y >= 50 && y < 70; // a green patch inside the cloth
         const pixel = (y * 120 + x) * 3;
-        rgb[pixel] = cloth && !logo ? 175 : 15;
-        rgb[pixel + 1] = cloth && !logo ? 45 : 190;
-        rgb[pixel + 2] = 30;
+        // The logo is a green of its own, not the backdrop's.
+        rgb[pixel] = logo ? 60 : cloth ? 175 : 15;
+        rgb[pixel + 1] = logo ? 120 : cloth ? 45 : 190;
+        rgb[pixel + 2] = logo ? 40 : 30;
       }
     }
     const bytes = await sharp(rgb, { raw: { width: 120, height: 120, channels: 3 } }).png().toBuffer();
@@ -27,6 +28,35 @@ describe("local photo renditions", () => {
     const logoPixel = (60 * info.width + 70) * 4;
     expect(data[logoPixel + 3]).toBe(255); // logo kept
     expect(data[logoPixel + 1]).toBeGreaterThan(data[logoPixel]);
+  });
+
+  it("removes backdrop the model would keep, without calling the model", async () => {
+    // Backdrop on the left edge plus a pocket of it enclosed by the cloth.
+    const rgb = Buffer.alloc(120 * 120 * 3);
+    for (let y = 0; y < 120; y++) {
+      for (let x = 0; x < 120; x++) {
+        const green = x < 20 || (x >= 60 && x < 80 && y >= 50 && y < 70);
+        const pixel = (y * 120 + x) * 3;
+        rgb[pixel] = green ? 15 : 110;
+        rgb[pixel + 1] = green ? 190 : 50;
+        rgb[pixel + 2] = green ? 30 : 140;
+      }
+    }
+    const bytes = await sharp(rgb, { raw: { width: 120, height: 120, channels: 3 } }).png().toBuffer();
+    const model = vi.fn();
+    const result = await makeLocalRenditions(bytes, "detail", model);
+    const { data, info } = await sharp(result.full).raw().toBuffer({ resolveWithObject: true });
+    expect(model).not.toHaveBeenCalled();
+    expect(data[((60 * info.width) + 70) * 4 + 3]).toBe(0); // the enclosed pocket is gone too
+    expect(data[((60 * info.width) + 40) * 4 + 3]).toBe(255); // the garment stays
+    expect(result.fields.needs_review).toBe(false);
+  });
+
+  it("flags a close-up whose backdrop cannot be keyed instead of publishing it as is", async () => {
+    // A frame that is entirely green: nothing to separate, so a person decides.
+    const bytes = await sharp({ create: { width: 80, height: 80, channels: 3, background: { r: 15, g: 190, b: 30 } } }).png().toBuffer();
+    const result = await makeLocalRenditions(bytes, "detail", vi.fn());
+    expect(result.fields.needs_review).toBe(true);
   });
 
   it.each(["detail", "label", "defect"] as const)("optimizes %s without changing the framing", async (role) => {

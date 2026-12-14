@@ -27,6 +27,7 @@ export const CUTOUT_REASON_LABEL: Record<CutoutReason, string> = {
   touches_edges: "La prenda toca los bordes",
   fragmented: "Quedaron restos sueltos",
   soft_mask: "Bordes borrosos o con sombra",
+  backdrop_left: "Queda fondo verde dentro de la foto",
 };
 
 const IRON_REASON_LABEL: Record<IronCheckReason, string> = {

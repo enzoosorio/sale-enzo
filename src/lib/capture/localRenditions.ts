@@ -1,11 +1,11 @@
 import sharp from "sharp";
 import type { ShotRole } from "@/lib/catalog/schema";
-import { backdropShare } from "./imageOps";
 import { photoTreatment } from "./photoState";
-
-/** A close-up is cut out when green backdrop covers at least this share of the frame. */
-export const CLOSEUP_BACKDROP_MIN = 0.12;
+import { keyBackdrop } from "./backdropKey";
 import { encodeServerCutout, prepareCutoutInput } from "./serverCutout";
+
+/** A close-up is cut out as soon as any backdrop green shows: the shop never publishes a photo with it. */
+export const CLOSEUP_BACKDROP_MIN = 0.0003;
 
 export type CutoutEngine = (jpeg: Buffer) => Promise<ArrayBuffer>;
 
@@ -17,14 +17,19 @@ export async function makeLocalRenditions(bytes: Uint8Array, role: ShotRole | nu
     return { ...result, fields: { ...result.fields, bg_provider: "local" as const } };
   }
 
-  // Close-ups: cut out only when the backdrop is a real part of the frame, keeping the framing.
-  const thumb = await sharp(bytes).autoOrient().resize(256, 256, { fit: "inside" }).ensureAlpha().raw().toBuffer();
-  if (backdropShare(new Uint8ClampedArray(thumb)) >= CLOSEUP_BACKDROP_MIN) {
+  // Close-ups: the garment fills the frame, so a shape model (BiRefNet) drops most of it and keeps
+  // backdrop the garment encloses. The backdrop is a known green: remove it by colour instead,
+  // keeping the framing. The model is not used here.
+  const { data: thumb, info: thumbInfo } = await sharp(bytes).autoOrient().resize(384, 384, { fit: "inside" })
+    .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const backdropSeen = keyBackdrop(new Uint8ClampedArray(thumb), thumbInfo.width, thumbInfo.height).share >= CLOSEUP_BACKDROP_MIN;
+  if (backdropSeen) {
     const input = await prepareCutoutInput(bytes);
-    const result = await encodeServerCutout(await cutout(input), { keepFrame: true, source: input });
-    const lost = result.fields.cutout_quality.verdict === "failed";
-    // A failed mask (green garment, nothing removed, subject lost) is not worth showing: ship the original frame.
-    if (!lost) return { ...result, fields: { ...result.fields, bg_provider: "local" as const } };
+    const opaque = await sharp(input).ensureAlpha().png().toBuffer();
+    const result = await encodeServerCutout(new Uint8Array(opaque).buffer, { keepFrame: true, source: input });
+    if (result.fields.cutout_quality.verdict !== "failed") {
+      return { ...result, fields: { ...result.fields, bg_provider: "local" as const } };
+    }
   }
 
   const source = sharp(bytes).autoOrient().toColourspace("srgb");
@@ -42,7 +47,8 @@ export async function makeLocalRenditions(bytes: Uint8Array, role: ShotRole | nu
       bytes_web: web.byteLength,
       dominant_colors: [],
       cutout_quality: null,
-      needs_review: false,
+      // Backdrop is visible but the cutout could not be trusted: a person must look, never ship green silently.
+      needs_review: backdropSeen,
       bg_provider: null,
     },
   };

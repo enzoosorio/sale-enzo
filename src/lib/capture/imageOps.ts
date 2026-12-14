@@ -154,6 +154,8 @@ export function fillEnclosedHoles(data: Uint8ClampedArray, width: number, height
 // Cutout quality gate
 // ---------------------------------------------------------------------------
 
+import { residualBackdrop } from "./backdropKey";
+
 export type CutoutVerdict = "ok" | "suspect" | "failed";
 
 export type CutoutReason =
@@ -163,7 +165,8 @@ export type CutoutReason =
   | "mostly_kept" // most of the frame is opaque: background probably still there
   | "touches_edges" // opaque on 3+ frame edges while filling most of the frame
   | "fragmented" // leftover blobs besides the (at most two) main pieces
-  | "soft_mask"; // lots of half-transparent pixels: ghosting/shadow
+  | "soft_mask" // lots of half-transparent pixels: ghosting/shadow
+  | "backdrop_left"; // a close-up still shows backdrop green inside the subject
 
 export interface CutoutQuality {
   verdict: CutoutVerdict;
@@ -187,6 +190,8 @@ const VERDICT_RANK: Record<CutoutVerdict, number> = { ok: 0, suspect: 1, failed:
 export const betterVerdict = (a: CutoutVerdict, b: CutoutVerdict): boolean => VERDICT_RANK[a] < VERDICT_RANK[b];
 
 const SOLID_ALPHA = 128;
+/** A close-up with more than this share of its opaque pixels still backdrop green goes to review. */
+const RESIDUAL_BACKDROP_MAX = 0.003;
 const VISIBLE_ALPHA = 8;
 const SOFT_MAX_ALPHA = 245;
 
@@ -277,12 +282,14 @@ export function assessCutout(
 
   if (coverage < 0.02) flag("failed", "tiny");
   else if (coverage < 0.06) flag("suspect", "tiny");
-  if (coverage >= 0.985) flag("failed", "nothing_removed");
-  else if (coverage > 0.92) flag("suspect", "mostly_kept");
+  // A close-up can be all garment; what matters there is whether backdrop green is left (below).
+  if (!closeUp && coverage >= 0.985) flag("failed", "nothing_removed");
+  else if (!closeUp && coverage > 0.92) flag("suspect", "mostly_kept");
   // A close-up fills the frame by design, so touching the edges says nothing there.
   if (!closeUp && edgeTouch >= 3 && coverage > 0.8) flag("suspect", "touches_edges");
   if (strayShare > 0.08) flag("suspect", "fragmented");
   if (softAlphaRatio > 0.25) flag("suspect", "soft_mask");
+  if (closeUp && residualBackdrop(data) > RESIDUAL_BACKDROP_MAX) flag("suspect", "backdrop_left");
 
   return { verdict, reasons, coverage, bboxRatio, edgeTouch, softAlphaRatio, components: sizes.length, strayShare };
 }
