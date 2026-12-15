@@ -9,10 +9,9 @@ import path from "node:path";
 import { config } from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { loadExtractionContext } from "../src/lib/catalog/catalogContext";
-import { openai, visionModel } from "../src/lib/openai";
+import { openai } from "../src/lib/openai";
 import { presignGet } from "../src/lib/r2";
-import { extractSizeConsensus } from "../src/lib/catalog/visionExtract";
-import { extractSizeFromZoom } from "../src/lib/catalog/sizeZoom";
+import { extractSize, extractSizeFromZoom } from "../src/lib/catalog/sizeZoom";
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -21,14 +20,22 @@ const arg = (name: string, fallback: string) => {
 config({ path: arg("env", ".env") });
 const label = arg("label", "run");
 const zoom = !process.argv.includes("--no-zoom");
+// Only the drafts the full-photo pass left empty (skip the first pass, reuse its verdict).
+const zoomOnly = process.argv.includes("--zoom-only");
 const out = "scripts/fixtures/size-iterate";
 const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
 
 type Img = { original_key: string | null; shot_role: string | null; position: number };
 type Truth = { draft: string; sku: string; size: string | null };
 
+async function detailBytes(imgs: Img[]): Promise<Uint8Array | null> {
+  const d = imgs.find((i) => i.shot_role === "label") ?? imgs.find((i) => i.shot_role === "detail");
+  return d ? new Uint8Array(await (await fetch(await presignGet(d.original_key!, undefined, 900))).arrayBuffer()) : null;
+}
+
 async function main() {
-  const truth = JSON.parse(await readFile("scripts/fixtures/size-truth.json", "utf8")) as Truth[];
+  let truth = JSON.parse(await readFile("scripts/fixtures/size-truth.json", "utf8")) as Truth[];
+  if (zoomOnly) truth = truth.filter((t) => ["SE-0011", "SE-0015", "SE-0027", "SE-0031", "SE-0033", "SE-0037"].includes(t.sku));
   const { data, error } = await db
     .schema("staging")
     .from("product_drafts")
@@ -44,19 +51,10 @@ async function main() {
       .filter((i) => i.original_key)
       .sort((a, b) => a.position - b.position);
     const photos = await Promise.all(imgs.map(async (i) => ({ url: await presignGet(i.original_key!, undefined, 900), role: i.shot_role as never })));
-    const model = visionModel();
-    let result = await extractSizeConsensus(openai(), ctx, { images: photos }, { model });
-    let via = "full";
-    if (zoom && !result.size) {
-      const detail = imgs.find((i) => i.shot_role === "label") ?? imgs.find((i) => i.shot_role === "detail");
-      if (detail) {
-        const bytes = new Uint8Array(await (await fetch(await presignGet(detail.original_key!, undefined, 900))).arrayBuffer());
-        const z = await extractSizeFromZoom(openai(), bytes, { model });
-        if (z.size) { result = z; via = "zoom"; }
-        else result = { ...result, reads: [...result.reads, ...z.reads] };
-      }
-    }
-    const got = result.size;
+    const result = zoomOnly
+      ? { ...(await extractSizeFromZoom(openai(), (await detailBytes(imgs))!)), via: "zoom" as const }
+      : await extractSize(openai(), ctx, photos, async () => (zoom ? detailBytes(imgs) : null));
+    const via = result.size ? result.via : "full";    const got = result.size;
     const verdict = got === t.size ? (got ? "OK" : "OK-vacía") : got && t.size ? "MAL" : got ? "INVENTA" : "FALTA";
     const row = { sku: t.sku, truth: t.size, got, via, verdict, reads: result.reads };
     console.log(`${t.sku} verdad=${t.size ?? "-"} leída=${got ?? "-"} (${via}) ${verdict}  ${result.reads.map((r) => `${r.size ?? "-"}@${(r.confidence ?? 0).toFixed(2)}`).join(" ")}`);

@@ -1,9 +1,10 @@
 import sharp from "sharp";
 import type OpenAI from "openai";
-import { chatSampling, visionModel } from "../openaiModels";
+import { chatSampling, sizeModel, visionModel } from "../openaiModels";
 import { parseSizeLabel } from "./aiGuards";
 import type { Size } from "./schema";
-import type { SizeConsensus } from "./visionExtract";
+import type { ExtractionContext } from "./extract";
+import { extractSizeConsensus, type SizeConsensus, type VisionImage } from "./visionExtract";
 
 /**
  * Second pass for size labels the first read left empty. A garment's neck label
@@ -162,9 +163,9 @@ async function readSizeOnce(openai: OpenAI, images: string[], model: string) {
 export async function extractSizeFromZoom(
   openai: OpenAI,
   detailBytes: Uint8Array,
-  opts: { reads?: number; minConfidence?: number; model?: string } = {},
+  opts: { reads?: number; minConfidence?: number; model?: string; tight?: boolean } = {},
 ): Promise<SizeConsensus> {
-  const model = opts.model ?? visionModel();
+  const model = opts.model ?? sizeModel();
   const box = await locateLabel(openai, asDataUrl(await sharp(detailBytes).rotate().resize({ width: 1024, withoutEnlargement: true }).jpeg().toBuffer()), model);
   const crops = box ? [await cropLabel(detailBytes, box)] : await zoomTiles(detailBytes);
   const images = crops.map(asDataUrl);
@@ -173,4 +174,23 @@ export async function extractSizeFromZoom(
   const first = reads[0]?.size ?? null;
   const agreed = first !== null && reads.every((r) => r.size === first && r.confidence >= min);
   return { size: agreed ? first : null, reads, status: agreed ? "agreed" : reads.every((r) => !r.size) ? "empty" : "doubtful" };
+}
+/**
+ * Full size pipeline for one draft: two full-photo reads that must agree (cheap model); if
+ * that leaves the size empty, a zoomed pass on the label with the stronger size model.
+ * Returns only a size both passes' rules accept (>= 0.9 confidence, reads agree, text proves it).
+ */
+export async function extractSize(
+  openai: OpenAI,
+  ctx: ExtractionContext,
+  photos: VisionImage[],
+  loadDetail: () => Promise<Uint8Array | null>,
+): Promise<SizeConsensus & { via: "full" | "zoom" }> {
+  const full = await extractSizeConsensus(openai, ctx, { images: photos });
+  if (full.size) return { ...full, via: "full" };
+  const detail = await loadDetail();
+  if (!detail) return { ...full, via: "full" };
+  const zoom = await extractSizeFromZoom(openai, detail);
+  if (zoom.size) return { ...zoom, via: "zoom" };
+  return { ...full, reads: [...full.reads, ...zoom.reads], via: "full" };
 }
