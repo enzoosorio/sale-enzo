@@ -52,6 +52,11 @@ async function main() {
   const { importGarments } = await import("./import-apply");
   const results = await importGarments(root, plan.batch, garments, !!values.analyze);
   console.log(JSON.stringify({ batch: plan.batch, results }, null, 2));
+  if (values.analyze) {
+    // stderr, so the JSON above stays machine-readable.
+    const { usageTracker, formatUsageReport } = await import("@/lib/openaiUsage");
+    console.error(`\n${formatUsageReport(usageTracker.snapshot(), results.length)}`);
+  }
   if (results.some(({ errors }) => errors.length)) process.exitCode = 1;
 }
 
