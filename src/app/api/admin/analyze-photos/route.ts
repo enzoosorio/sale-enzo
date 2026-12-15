@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminUserId } from "@/lib/auth/isAdmin";
 import { analyzeDraftPhotos, PhotoAnalysisError } from "@/lib/catalog/analyzeDraftPhotos";
+import { diffUsage, formatUsageReport, usageTracker } from "@/lib/openaiUsage";
 import { supabaseAdmin } from "@/utils/supabase/supabase-admin";
 
 export const runtime = "nodejs";
@@ -18,7 +19,11 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.message }, { status: 400 });
 
   try {
-    return NextResponse.json(await analyzeDraftPhotos(supabaseAdmin, parsed.data.draftId));
+    const before = usageTracker.snapshot();
+    const result = await analyzeDraftPhotos(supabaseAdmin, parsed.data.draftId);
+    // Logging only. Approximate if other analyses ran at the same time in this process.
+    console.info(formatUsageReport(diffUsage(usageTracker.snapshot(), before), 1));
+    return NextResponse.json(result);
   } catch (error) {
     if (error instanceof PhotoAnalysisError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
