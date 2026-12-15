@@ -5,10 +5,11 @@ import { hasRequiredOriginals, ORIGINALS_HINT } from "@/lib/capture/photoSlots";
 import { mergePromotions } from "@/lib/catalog/aiGuards";
 import { applyAiFields } from "@/lib/catalog/confidence";
 import { loadExtractionContext } from "@/lib/catalog/catalogContext";
-import { narrowCatalog } from "@/lib/catalog/extract";
+import { narrowCatalog, type ExtractionContext } from "@/lib/catalog/extract";
 import { buildHistory, type PublishedDraftRow } from "@/lib/catalog/history";
 import { computeMissingFields, EMPTY_DRAFT_FIELDS, type DraftFields } from "@/lib/catalog/schema";
 import { extractFromPhotos, withDerivedCategory, type VisionImage } from "@/lib/catalog/visionExtract";
+import { extractSize } from "@/lib/catalog/sizeZoom";
 import { openai, visionModel } from "@/lib/openai";
 import { presignGet } from "@/lib/r2";
 import { readDraft } from "@/lib/staging/readDraft";
@@ -168,6 +169,38 @@ export async function analyzeDraftPhotos(client: SupabaseClient, draftId: string
     };
   }
   throw new PhotoAnalysisError("El borrador cambió mientras se guardaba el análisis. Vuelve a intentarlo.", 409);
+}
+
+/**
+ * Replaces the single-read size with the measured pipeline (two reads that must agree at >= 0.9,
+ * then a zoomed pass with the stronger size model when empty). Skipped when the owner already
+ * has a size. A failure here never fails the analysis: the size is simply left out.
+ */
+export async function withReliableSize(
+  result: Awaited<ReturnType<typeof extractFromPhotos>>,
+  input: { images: VisionImage[]; originals: Array<DraftImageRow & { original_key: string }>; visionCtx: ExtractionContext; current: Partial<DraftFields> },
+): Promise<Awaited<ReturnType<typeof extractFromPhotos>>> {
+  const detail = input.originals.find((i) => i.shot_role === "label") ?? input.originals.find((i) => i.shot_role === "detail");
+  if (input.current.size || !detail) return result;
+
+  const { fields, confidence, evidence, warnings } = { ...result, fields: { ...result.fields }, confidence: { ...result.confidence }, evidence: { ...result.evidence }, warnings: [...result.warnings] };
+  delete fields.size;
+  delete confidence.size;
+  evidence.size = "";
+  try {
+    const size = await extractSize(openai(), input.visionCtx, input.images, async () => {
+      const res = await fetch(await presignGet(detail.original_key, undefined, 300));
+      return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+    });
+    if (size.size) {
+      fields.size = size.size;
+      confidence.size = Math.min(...size.reads.filter((r) => r.size === size.size).map((r) => r.confidence ?? 1));
+      evidence.size = size.reads.find((r) => r.size === size.size)?.evidence ?? "";
+    }
+  } catch (error) {
+    warnings.push(`No se pudo leer la talla de las fotos: ${error instanceof Error ? error.message : "error desconocido"}.`);
+  }
+  return { ...result, fields, confidence, evidence, warnings };
 }
 
 function hasOriginal(image: DraftImageRow): image is DraftImageRow & { original_key: string } {
