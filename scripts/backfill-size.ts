@@ -16,7 +16,8 @@ import { createClient } from "@supabase/supabase-js";
 import { loadExtractionContext } from "../src/lib/catalog/catalogContext";
 import { openai, visionModel } from "../src/lib/openai";
 import { presignGet } from "../src/lib/r2";
-import { extractSizeConsensus } from "../src/lib/catalog/visionExtract";
+import { extractSize } from "../src/lib/catalog/sizeZoom";
+import { readFileSync } from "node:fs";
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -28,6 +29,8 @@ const limit = Number(arg("limit", "500"));
 const reads = Number(arg("reads", "2"));
 const out = arg("out", "scripts/fixtures/size-backfill");
 
+// --skip-truth: leave out the drafts already scored in scripts/fixtures/size-truth.json
+const skip = new Set<string>(process.argv.includes("--skip-truth") ? (JSON.parse(readFileSync("scripts/fixtures/size-truth.json", "utf8")) as Array<{ draft: string }>).map((t) => t.draft) : []);
 const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
 
 type Img = { original_key: string | null; shot_role: string | null; position: number };
@@ -36,7 +39,7 @@ async function main() {
   const { data, error } = await db
     .schema("staging")
     .from("product_drafts")
-    .select("id, status, size, field_source, images:draft_images(original_key, shot_role, position)")
+    .select("id, sku, status, size, field_source, images:draft_images(original_key, shot_role, position)")
     .not("status", "in", "(published,discarded)")
     .order("created_at", { ascending: true })
     .limit(500);
@@ -44,6 +47,7 @@ async function main() {
 
   const drafts = (data ?? [])
     .filter((d) => (d.images as Img[]).some((i) => i.original_key && (i.shot_role === "label" || i.shot_role === "detail")))
+    .filter((d) => !skip.has(d.id as string))
     .slice(0, limit);
   const images = drafts.reduce((n, d) => n + (d.images as Img[]).filter((i) => i.original_key).length, 0);
   const calls = drafts.length * reads;
@@ -66,14 +70,17 @@ async function main() {
     const source = (d.field_source as Record<string, string> | null)?.size ?? null;
     let result;
     try {
-      result = await extractSizeConsensus(openai(), { ...ctx, catalog: [] }, { images: photos }, { reads, model: visionModel() });
+      result = await extractSize(openai(), { ...ctx, catalog: [] }, photos, async () => {
+        const detail = imgs.find((i) => i.shot_role === "label") ?? imgs.find((i) => i.shot_role === "detail");
+        return detail ? new Uint8Array(await (await fetch(await presignGet(detail.original_key!, undefined, 900))).arrayBuffer()) : null;
+      });
     } catch (e) {
       rows.push({ draft: d.id, current, error: String(e) });
       continue;
     }
     const protectedValue = current !== null || source === "user";
     const action = protectedValue ? "keep (already set)" : result.status === "agreed" ? `fill ${result.size}` : result.status === "doubtful" ? "leave empty (doubtful)" : "leave empty";
-    const row = { draft: d.id, current, source, new: result.size, status: result.status, action, reads: result.reads };
+    const row = { sku: d.sku, draft: d.id, current, source, new: result.size, via: result.via, status: result.status, action, reads: result.reads };
     console.log(JSON.stringify(row));
     rows.push(row);
   }
