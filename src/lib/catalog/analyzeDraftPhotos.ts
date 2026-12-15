@@ -176,7 +176,7 @@ export async function analyzeDraftPhotos(client: SupabaseClient, draftId: string
  * then a zoomed pass with the stronger size model when empty). Skipped when the owner already
  * has a size. A failure here never fails the analysis: the size is simply left out.
  */
-async function withReliableSize(
+export async function withReliableSize(
   result: Awaited<ReturnType<typeof extractFromPhotos>>,
   input: { images: VisionImage[]; originals: Array<DraftImageRow & { original_key: string }>; visionCtx: ExtractionContext; current: Partial<DraftFields> },
 ): Promise<Awaited<ReturnType<typeof extractFromPhotos>>> {
