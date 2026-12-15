@@ -12,8 +12,12 @@ export const DEFAULT_TRANSCRIBE_MODEL = "gpt-transcribe";
 export const chatModel = () => process.env.OPENAI_CHAT_MODEL || DEFAULT_TEXT_MODEL;
 export const visionModel = () => process.env.OPENAI_VISION_MODEL || DEFAULT_TEXT_MODEL;
 /** Model for the web_search title check; falls back to the chat model. */
-/** Stronger model for the zoomed size pass only (tiny label letters); the rest keeps the cheap vision model. */
-export const sizeModel = () => process.env.OPENAI_SIZE_MODEL || "gpt-6.3-astra";
+/**
+ * Model for the zoomed size pass. Defaults to the regular vision model (cheap). A stronger one
+ * (measured: gpt-6.3-astra read 11/13 sizes vs 9/13 with the default, at a much higher cost)
+ * is opt-in through OPENAI_SIZE_MODEL.
+ */
+export const sizeModel = () => process.env.OPENAI_SIZE_MODEL || visionModel();
 export const webModel = () => process.env.OPENAI_WEB_MODEL || chatModel();
 export const transcribeModel = () => process.env.OPENAI_TRANSCRIBE_MODEL || DEFAULT_TRANSCRIBE_MODEL;
 
