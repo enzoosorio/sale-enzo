@@ -13,11 +13,12 @@ export const chatModel = () => process.env.OPENAI_CHAT_MODEL || DEFAULT_TEXT_MOD
 export const visionModel = () => process.env.OPENAI_VISION_MODEL || DEFAULT_TEXT_MODEL;
 /** Model for the web_search title check; falls back to the chat model. */
 /**
- * Model for the zoomed size pass. Defaults to the regular vision model (cheap). A stronger one
- * (measured: gpt-6.3-astra read 11/13 sizes vs 9/13 with the default, at a much higher cost)
- * is opt-in through OPENAI_SIZE_MODEL.
+ * Model for the zoomed size pass, the retry that only runs when the cheap full-photo reads left the
+ * size empty (about half of the garments). Measured on the hard cases: gpt-6.2-sol read 3/5 sizes vs
+ * 1/5 with the regular vision model, at ~$0.012 per garment instead of ~$0.001. Override with OPENAI_SIZE_MODEL.
  */
-export const sizeModel = () => process.env.OPENAI_SIZE_MODEL || visionModel();
+export const DEFAULT_SIZE_MODEL = "gpt-6.2-sol";
+export const sizeModel = () => process.env.OPENAI_SIZE_MODEL || DEFAULT_SIZE_MODEL;
 export const webModel = () => process.env.OPENAI_WEB_MODEL || chatModel();
 export const transcribeModel = () => process.env.OPENAI_TRANSCRIBE_MODEL || DEFAULT_TRANSCRIBE_MODEL;
 
