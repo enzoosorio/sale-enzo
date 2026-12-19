@@ -1,0 +1,1 @@
+Copias de los scripts de la investigación S7 (docs/IRON_MODEL_RESEARCH.md). Se ejecutan desde ingest/iron-lab/s7 (ignorada por git), donde viven los resultados y ComfyUI. Sin claves: la de Gemini se lee del .env del checkout principal.
