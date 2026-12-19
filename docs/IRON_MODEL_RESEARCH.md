@@ -134,6 +134,14 @@ Reducción de contraste de luminancia (misma métrica que arriba). Cajas protegi
 1. **Tiempo real, producto unitario:** Nano Banana 2.1 síncrono (~11 s, ~US$0,04 por guía a 1K). Flash Lite Image no sirve como respaldo: casi no plancha. Respaldo recomendado: publicar sin planchar y dejar la foto en cola para el lote.
 2. **Lote con la Batch API de Gemini** (por defecto para catálogos): Nano Banana 2.1 en batch, ~US$0,02 por foto, minutos en esta prueba. Es la mejor relación calidad, costo y tiempo; requiere un camino de código nuevo con `generateContent`.
 3. **Lote local con Qwen Q2:** opción válida si se quiere costo de API cero y se puede dejar la laptop dedicada toda una noche; no mejora el resultado de forma consistente. Úsalo como alternativa, no como primera opción.
+### Decisiones del dueño (19 de diciembre de 2026)
+
+- **Nano Banana 2.1 es el modelo principal**, tanto en tiempo real como en lote. No se probarán fal.ai, Replicate ni otros proveedores.
+- **Qwen local es opcional**, solo para reprocesar cuando la primera guía no se acepta, y solo si se detecta GPU local. Sin GPU, el selector debe mostrar un error claro («no hay tarjeta gráfica disponible») en vez de fallar en silencio.
+- **Selector de dos ejes:** modelo (Nano Banana 2.1 / Qwen) y fuerza del planchado (H / H+). En el código, H+ corresponde al preset `strong` de `tuning.ts`, que solo cambia la mezcla sobre la guía ya generada; no es otro prompt. Por eso un reproceso con H+ no necesita volver a llamar a ningún modelo si la guía se guardó (hoy solo el laboratorio la guarda; lo hará S6). Cambiar de modelo o de prompt sí genera una guía nueva.
+- **Presupuesto:** solo las fotos frontal y trasera se planchan (nunca detalle ni etiqueta). Las 135 fotos del lote ya incluyen las tres vistas de ~45 prendas, así que se planchan ~90, sin multiplicar de nuevo. En lote con Nano Banana 2.1: ~US$1,8 a ~US$2,7 si se aceptan a la primera, y alrededor de US$3 a US$3,5 con un 30 % de reintentos (cada reintento cuesta una guía nueva). Muy por debajo de US$10; la detección de cajas va aparte.
+- **Última prueba pendiente:** Qwen en una GPU en la nube, para ver si sin el límite de 8 GB de VRAM y 16 GB de RAM de la laptop mejora el resultado (más resolución, menos cuantización) y a qué costo por foto.
+
 4. Antes de cambiar nada en producción: validar con fotos reservadas y calificación visual, conciliar facturación y probar las vías de proveedores y de nube que faltan.
 
 ## Integración mínima
