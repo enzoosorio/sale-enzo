@@ -1,5 +1,7 @@
 # S7 · Traspaso: prueba de Qwen y FLUX.2 en GPU de nube (RunPod)
 
+**Cierre (19 de diciembre de 2026):** prueba completada, 22/22 guías descargadas y mezcla H evaluada. Ver la tercera ronda en [IRON_MODEL_RESEARCH.md](IRON_MODEL_RESEARCH.md). La A40 quedó detenida con gasto de cuenta actual de US$0,000/h y saldo US$9,42. La eliminación definitiva del pod quedó pendiente de autorización adicional.
+
 Escrito el 19 de diciembre de 2026 para quien continúe la tarea en otro agente (Codex). Responde siempre en español; vocabulario peruano («polo»). Rama `claudio/s7-modelos-planchado-a4e399`, worktree `C:\Users\enzoo\Documents\enzoosorio\sale-enzo\.claude\worktrees\s7-modelos-planchado-a4e399`. Lee primero `docs/IRON_MODEL_RESEARCH.md` (resultados y decisiones) y `docs/IRON_LAB.md` (modo H).
 
 ## Estado

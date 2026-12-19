@@ -147,3 +147,39 @@ Reducción de contraste de luminancia (misma métrica que arriba). Cajas protegi
 ## Integración mínima
 
 Para una segunda validación, mantener H estándar y ofrecer el candidato como parámetro del laboratorio detrás de la interfaz actual. Flash Lite Image solo admite 1K, así que la resolución de la guía debe formar parte de la configuración del modelo y del registro de la corrida. Medir aceptación visual en fotos reservadas y estimar el costo por foto aprobada antes de considerar un cambio del modelo predeterminado. [Capacidades de Flash Lite Image](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite-image)
+
+## Tercera ronda · GPU de nube (RunPod A40)
+
+19 de diciembre de 2026. Se completaron las 22 guías de las mismas 11 fotos con Qwen-Image-Edit-2511 BF16 y FLUX.2 Klein 4B destilado. GPU NVIDIA A40 de 48 GB, tarifa de GPU y disco de US$0,611/h. ComfyUI 0.48.0. Se reutilizaron las entradas JPEG de 1280 px, el prompt protegido, la semilla 20261215, los recortes, las cajas y la mezcla H estándar.
+
+Qwen usa difusión BF16, el mismo codificador Qwen2.5-VL-7B FP8 de la prueba local, VAE de Qwen, Euler/simple, CFG 4, shift 3,1, CFGNorm 1, 16 pasos y referencias index_timestep_zero. FLUX usa sus pesos de difusión de 4B, codificador Qwen3-4B, VAE de FLUX.2 y la plantilla de edición destilada de ComfyUI con referencia positiva y negativa, Euler, Flux2Scheduler, CFG 1 y 4 pasos. Ambas guías son de 1024 × 1024. El benchmark y sus grafos se conservan en scripts/lab/s7/bench-cloud.py e ingest/iron-lab/s7/results/, respectivamente.
+
+[Comparativa interactiva con ampliaciones](../ingest/iron-lab/s7/results/comparativa.html) · [Hoja de las 11 fotos](../ingest/iron-lab/s7/results/comparativa-nube.jpg) · [Métricas](../ingest/iron-lab/s7/results/metrics.json)
+
+| Foto | Nano Banana 2.1 | Qwen Q2 local | Qwen BF16 A40 | Tiempo BF16 | Costo BF16 (US$) | FLUX.2 Klein 4B A40 | Tiempo Klein | Costo Klein (US$) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SE-0056 | 15,8 % | 35,4 % | 35,7 % | 85,98 s | 0,0146 | −2,3 % | 14,45 s | 0,0025 |
+| SE-0057 | 7,1 % | 5,9 % | 3,0 % | 71,26 s | 0,0121 | −27,1 % | 7,31 s | 0,0012 |
+| IMG-1588 | 27,4 % | 18,7 % | 29,5 % | 70,13 s | 0,0119 | −15,1 % | 7,07 s | 0,0012 |
+| IMG-1590 | 2,1 % | 2,7 % | 0,9 % | 68,53 s | 0,0116 | −27,1 % | 6,55 s | 0,0011 |
+| IMG-1635 | 25,7 % | 26,9 % | 13,8 % | 70,95 s | 0,0120 | −3,9 % | 6,86 s | 0,0012 |
+| IMG-1655 | 3,1 % | 4,0 % | 3,7 % | 70,97 s | 0,0120 | −6,6 % | 6,57 s | 0,0011 |
+| IMG-1623 | 4,8 % | 9,8 % | 7,7 % | 68,65 s | 0,0117 | −4,4 % | 7,36 s | 0,0012 |
+| IMG-1579 | 8,6 % | 10,6 % | −6,3 % | 68,61 s | 0,0116 | −122,7 % | 6,85 s | 0,0012 |
+| IMG-1639 | 9,7 % | 6,9 % | 5,7 % | 70,71 s | 0,0120 | −19,2 % | 6,72 s | 0,0011 |
+| IMG-1600 | 2,9 % | 3,1 % | −2,9 % | 69,64 s | 0,0118 | −30,7 % | 6,46 s | 0,0011 |
+| IMG-1675 | 4,4 % | 9,0 % | 6,6 % | 68,65 s | 0,0117 | −12,1 % | 6,82 s | 0,0012 |
+| **Promedio** | **10,1 %** | **12,1 %** | **8,9 %** | 71,28 s | 0,0121 | **−24,6 %** | 7,55 s | 0,0013 |
+
+El porcentaje es la reducción de la desviación estándar de luminancia en el rectángulo de tela de cada foto. En las 22 salidas, cero cambios de alfa y cero cambios RGB en los píxeles evaluados dentro de las cajas. Cambio medio de cromaticidad por salida inferior a 0,09 puntos porcentuales. La revisión visual confirma buen planchado de Qwen BF16 en SE-0056 e IMG-1588. En IMG-1635 e IMG-1579, Q2 y Nano Banana suavizaron mejor. Klein acentuó pliegues y produjo zonas oscuras semejantes a manchas, especialmente en SE-0056, IMG-1588, IMG-1655 e IMG-1579, aun con H. Se descarta para este uso.
+
+| Modelo | Mediana por guía | Costo medio por guía | Proyección 90 fotos | Proyección 135 fotos |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen Q2 local | 277,71 s | US$0 (API) | ~6,94 h | ~10,41 h |
+| Qwen BF16 A40 | 70,13 s | US$0,0121 | US$1,09 (~1,75 h) | US$1,63 (~2,63 h) |
+| FLUX.2 Klein 4B A40 | 6,85 s | US$0,0013 | US$0,12 (~10,3 min) | US$0,17 (~15,4 min) |
+| Nano Banana 2.1 batch | 278 s por las 7 fotos de la tanda | US$0,0202 | US$1,82 | US$2,73 |
+
+Tiempos de nube medidos desde el envío a ComfyUI hasta la descarga de la guía, incluido el primer arranque de pesos y la latencia de red. Los costos por guía y proyecciones se calculan a partir del tiempo medido y la tarifa del pod, sin incluir la descarga de modelos, tiempo ocioso, preparación de entradas ni detección. Total de generación: 784,07 s (US$0,1331) de Qwen y 83,02 s (US$0,0141) de Klein, US$0,1472. El saldo inicial recargado de RunPod fue US$10 y el saldo al detener el pod fue US$9,42. Consumo de cuenta observado: US$0,58, incluida la preparación y la espera, dentro del tope de US$2. Billing indica que el desglose lleva una hora de retraso. El pod quedó detenido a US$0,000/h, sin volumen persistente, con las 22 guías descargadas. La eliminación definitiva requería autorización adicional y no se ejecutó.
+
+**Veredicto final de nube.** Qwen BF16 superó a Q2 en 2 de 11 fotos y a Nano Banana 2.1 en 5 de 11, con 3,2 puntos menos de reducción media que Q2 y 1,3 menos que Nano Banana. La A40 fue unas cuatro veces más rápida que la laptop por guía, pero BF16 a 1K no ofrece una mejora consistente de planchado que justifique desplegar y administrar un pod como flujo habitual. La cuantización y la resolución cambiaron simultáneamente, de modo que la prueba compara dos configuraciones reales y quedan por aislar los efectos de la precisión de pesos. Mantener Nano Banana 2.1 como modelo principal síncrono y batch, con Qwen Q2 local como opción de reproceso. El modo H+ sigue siendo un ajuste de mezcla independiente del modelo. Cerrar la comparación de nube con estas configuraciones.

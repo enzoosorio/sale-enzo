@@ -14,6 +14,8 @@ const models: Array<{ id: string; name: string; inputRate: number; textRate: num
   { id: "gemini-nano-banana-2.1", name: "Nano Banana 2.1", inputRate: 1.5, textRate: 7.5 },
   { id: "flux-kontext", name: "FLUX Kontext Q4", inputRate: 0, textRate: 0, local: true },
   { id: "qwen-edit-2511", name: "Qwen Edit 2511 Q2", inputRate: 0, textRate: 0, local: true },
+  { id: "qwen-bf16", name: "Qwen Edit 2511 BF16 (A40)", inputRate: 0, textRate: 0, local: true },
+  { id: "flux2-klein-4b", name: "FLUX.2 Klein 4B (A40)", inputRate: 0, textRate: 0, local: true },
 ];
 const samples: Array<{
   id: string; image: string; baseline: string; run?: string;
@@ -49,7 +51,7 @@ const samples: Array<{
     ["IMG-1675", "04e52f2c3d92a08c85ecfa1717ed4a7e46f4886b3196aefa2397f84bbfd93e10", "236b82be-ed41-421d-8b4d-a63c994fdd36", [350,250,720,700], [170,550,360,800]],
   ] as Array<[string, string, string, ProtectionBox, ProtectionBox]>).map(([id, file, run, roi, zoom]) => ({
     id, image: join(cached, file + ".cutout.webp"), baseline: "", run, roi, zoom, batch: id,
-    only: ["gemini-nano-banana-2.1", "qwen-edit-2511"],
+    only: ["gemini-nano-banana-2.1", "qwen-edit-2511", "qwen-bf16", "flux2-klein-4b"],
   })),
 ];
 
@@ -179,7 +181,7 @@ async function main() {
         origin: sample.run ? "cachÃ©" : "manual", ...measure(original, pixels, width, height, boxes, sample.roi) });
       panels.push({ name: model.name + " Â· H", file: finalName, detail,
         guide: prefix + (model.local ? ".guide.png" : ".guide.jpg"),
-        timing: model.local ? `${api.elapsed_s.toFixed(1)} s Â· ${(api.gpu_mib_peak / 1024).toFixed(1)} GiB VRAM` : `${(api.elapsedMs / 1000).toFixed(2)} s`,
+        timing: model.local && api.gpu_mib_peak == null ? `${api.elapsed_s.toFixed(1)} s` : model.local ? `${api.elapsed_s.toFixed(1)} s Â· ${(api.gpu_mib_peak / 1024).toFixed(1)} GiB VRAM` : `${(api.elapsedMs / 1000).toFixed(2)} s`,
       });
     }
     if (!(await unavailable(sample.baseline))) {
@@ -194,7 +196,7 @@ async function main() {
     ).join("")}</div></section>`);
   }
   await writeFile(join(results, "metrics.json"), JSON.stringify(rows, null, 2));
-  await writeFile(join(results, "comparativa.html"), `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>S7 Â· Comparativa de planchado</title><style>body{max-width:1380px;margin:32px auto;padding:0 20px;color:#262524;background:#f5f3ee;font:16px system-ui}h2{border-top:1px solid #bcb7ac;padding-top:16px}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:16px}figure{margin:0}figcaption{font-weight:650;margin:0 0 8px}img{box-sizing:border-box;display:block;width:100%;height:320px;object-fit:contain;background:#808080}img.detail{height:195px;margin-top:6px}section{margin-bottom:24px}</style><h1>S7 Â· Comparativa de planchado</h1><p>Gemini a 1K y ComfyUI a 768 px. Todas las variantes nuevas usan la misma mezcla protegida H. Pulsa una imagen para abrirla.</p>${html.join("")}</html>`);
+  await writeFile(join(results, "comparativa.html"), `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>S7 Â· Comparativa de planchado</title><style>body{max-width:1380px;margin:32px auto;padding:0 20px;color:#262524;background:#f5f3ee;font:16px system-ui}h2{border-top:1px solid #bcb7ac;padding-top:16px}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:16px}figure{margin:0}figcaption{font-weight:650;margin:0 0 8px}img{box-sizing:border-box;display:block;width:100%;height:320px;object-fit:contain;background:#808080}img.detail{height:195px;margin-top:6px}section{margin-bottom:24px}</style><h1>S7 Â· Comparativa de planchado</h1><p>Gemini a 1K y ComfyUI local a 768 px y A40 a 1024 px. Todas las variantes nuevas usan la misma mezcla protegida H. Pulsa una imagen para abrirla.</p>${html.join("")}</html>`);
   for (const row of rows) console.log(JSON.stringify(row));
 }
 void main().catch((error) => { console.error(error); process.exitCode = 1; });
