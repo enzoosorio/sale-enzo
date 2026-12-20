@@ -1,8 +1,9 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { requestReprocess } from "@/actions/admin/staging";
 import { RateLimitError, runIronQueue, type IronJobState } from "@/lib/retouch/ironQueue";
+import { DEFAULT_IRON_MODEL, type IronModelId, type IronModelStatus } from "@/lib/retouch/models";
 import type { IronStrength } from "@/lib/retouch/tuning";
 import type { DraftImageRow } from "@/types/staging";
 
@@ -26,6 +27,29 @@ export interface RetouchJob {
 export function usePhotoRetouch(draftId: string, onDone: () => void) {
   const [jobs, setJobs] = useState<Record<string, RetouchJob>>({});
   const activeRef = useRef(new Set<string>());
+  // The other axis of the selector: who makes the guide. Strength is chosen per button; the model is a setting.
+  const [model, setModel] = useState<IronModelId>(DEFAULT_IRON_MODEL);
+  const [models, setModels] = useState<IronModelStatus[]>([]);
+  const modelRef = useRef(model);
+  useEffect(() => {
+    modelRef.current = model;
+  }, [model]);
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/admin/retouch/models")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { models?: IronModelStatus[] } | null) => {
+        if (cancelled || !body?.models) return;
+        const list = body.models;
+        setModels(list);
+        // Never keep a model selected that this machine cannot run.
+        setModel((current) => (list.find((m) => m.id === current)?.available === false ? DEFAULT_IRON_MODEL : current));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const onDoneRef = useRef(onDone);
   useEffect(() => {
     onDoneRef.current = onDone;
@@ -45,11 +69,11 @@ export function usePhotoRetouch(draftId: string, onDone: () => void) {
       const res = await fetch("/api/admin/retouch", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ draftId, imageId, strength }),
+        body: JSON.stringify({ draftId, imageId, strength, model: modelRef.current }),
       });
       if (res.ok) return;
       const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      if (res.status === 429) throw new RateLimitError(body?.error ?? "Gemini está al límite");
+      if (res.status === 429) throw new RateLimitError(body?.error ?? "Gemini estÃ¡ al lÃ­mite");
       throw new Error(body?.error ?? `No se pudo planchar (${res.status})`);
     },
     [draftId],
@@ -104,10 +128,11 @@ export function usePhotoRetouch(draftId: string, onDone: () => void) {
 
   const dismiss = useCallback((imageId: string) => setJob(imageId, null), [setJob]);
 
-  return { jobs, ironMany, iron, recut, dismiss };
+  return { jobs, ironMany, iron, recut, dismiss, model, setModel, models };
 }
 
 export type PhotoRetouch = ReturnType<typeof usePhotoRetouch>;
 
 /** Whether this photo has work running or waiting (a failed one is idle again). */
 export const isJobActive = (job: RetouchJob | undefined) => !!job && job.state !== "failed";
+

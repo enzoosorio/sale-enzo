@@ -4,7 +4,7 @@
  * result goes through an automatic comparison and the owner's approval.
  */
 
-export type RetouchProviderName = "gemini" | "photoroom";
+export type RetouchProviderName = "gemini" | "photoroom" | "qwen-local";
 
 export interface RetouchImage {
   bytes: Uint8Array;

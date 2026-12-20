@@ -5,7 +5,9 @@ import { getAdminUserId } from "@/lib/auth/isAdmin";
 import { compareIroned } from "@/lib/capture/ironCheck";
 import { getObjectBytes, putObject } from "@/lib/r2";
 import { protectedIronEnabled } from "@/lib/retouch/config";
+import { localQwenStatus, qwenLocalProvider } from "@/lib/retouch/comfyLocal";
 import { geminiProvider, PROTECTED_IRON_PROMPT } from "@/lib/retouch/gemini";
+import { IRON_MODELS, ironModelSchema } from "@/lib/retouch/models";
 import { applyProtectedIron, boxesInCutout, encodeProtectedIron, extractIronGuide, prepareIronInput } from "@/lib/retouch/protectedIron";
 import { ironBlockReason } from "@/lib/retouch/rules";
 import { RetouchError } from "@/lib/retouch/types";
@@ -36,6 +38,14 @@ export async function POST(req: Request) {
   if (!request.success) return NextResponse.json({ error: request.error.message }, { status: 400 });
   const { draftId, imageId } = parsed.data;
   const tuning = resolveTuning(request.data);
+  // The model is the other axis of the selector: it decides who makes the guide (see models.ts). A model that
+  // cannot run here is refused before an attempt is counted or anything is billed.
+  const model = ironModelSchema.safeParse((payload as { model?: unknown } | null)?.model);
+  if (!model.success) return NextResponse.json({ error: "Modelo de planchado desconocido." }, { status: 400 });
+  if (IRON_MODELS[model.data].local) {
+    const status = await localQwenStatus();
+    if (!status.available) return NextResponse.json({ error: status.reason }, { status: 503 });
+  }
 
   const db = staging();
   const [{ data, error }, { data: draft }] = await Promise.all([
@@ -66,8 +76,10 @@ export async function POST(req: Request) {
   if (!prepared) return NextResponse.json({ error: "No se pudo preparar el recorte para planchar" }, { status: 422 });
 
   // Count the generation first. The version guard makes a double click lose the race instead of paying twice.
-  const provider = geminiProvider(undefined, undefined, undefined, PROTECTED_IRON_PROMPT);
+  const gemini = geminiProvider(undefined, undefined, undefined, PROTECTED_IRON_PROMPT);
   const version = image.ironed_version + 1;
+  // Boxes always come from the Gemini detector; only the guide changes with the model.
+  const provider = model.data === "qwen-local" ? qwenLocalProvider(gemini, { attempt: version }) : gemini;
   const category = await draftCategorySlug(draft);
   const { data: claimed } = await db
     .from("draft_images")

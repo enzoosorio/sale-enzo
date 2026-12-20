@@ -13,6 +13,7 @@ import type { IronCheckReason } from "@/lib/capture/ironCheck";
 import { isUnprocessed, photoTreatment, unprocessedLabel } from "@/lib/capture/photoState";
 import { mediaUrlStamped } from "@/lib/images/media";
 import { ironAttemptsLeft, ironBlockReason, MAX_IRON_GENERATIONS } from "@/lib/retouch/rules";
+import { IronModelSelect } from "./IronModelSelect";
 import type { DraftImageRow } from "@/types/staging";
 
 gsap.registerPlugin(useGSAP);
@@ -274,6 +275,7 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
         <div className="space-y-2">
           {ironEnabled && ironable && (
             <>
+              <IronModelSelect model={retouch.model} models={retouch.models} onChange={retouch.setModel} disabled={busy || deciding} />
               <button
                 type="button"
                 disabled={busy || deciding || blocked !== null}
@@ -292,7 +294,9 @@ export function PhotoCompare({ image, locked, retouch, ironEnabled, onChange }: 
                   Reintento más fuerte (H+)
                 </button>
               )}
-              <p className="text-xs text-gray-600">{blocked ?? `Intentos disponibles: ${left}. Gemini cobra por el procesamiento.`}</p>
+              <p className="text-xs text-gray-600">
+                {blocked ?? `Intentos disponibles: ${left}. ${retouch.model === "qwen-local" ? "La guía sale de la GPU de este equipo." : "Gemini cobra por el procesamiento."}`}
+              </p>
               {image.ironed_version > 0 && left < MAX_IRON_GENERATIONS && (
                 <button
                   type="button"

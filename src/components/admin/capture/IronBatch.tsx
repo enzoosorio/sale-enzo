@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
 import { decideIroned } from "@/actions/admin/staging";
 import { isJobActive, type PhotoRetouch } from "@/hooks/usePhotoRetouch";
+import { IronModelSelect } from "./IronModelSelect";
 import { slotLabel } from "@/lib/capture/photoSlots";
 import { photoTreatment } from "@/lib/capture/photoState";
 import { mediaUrlStamped } from "@/lib/images/media";
@@ -111,9 +112,15 @@ export function IronBatch({
         </div>
       )}
       {!locked && (
+        <IronModelSelect model={retouch.model} models={retouch.models} onChange={retouch.setModel} />
+      )}
+      {!locked && (
         <p className="text-xs text-gray-600">
-          Se envían en tandas de {BATCH_SIZE}, en paralelo: si una falla, las demás siguen. Cada una usa Gemini y cuesta. Nada se publica sin que
-          aceptes cada resultado.
+          Se envían en tandas de {BATCH_SIZE}, en paralelo: si una falla, las demás siguen.{" "}
+          {retouch.model === "qwen-local"
+            ? "La guía sale de la GPU de este equipo; Gemini solo marca las zonas que no se tocan."
+            : "Cada una usa Gemini y cuesta."}{" "}
+          Nada se publica sin que aceptes cada resultado.
         </p>
       )}
 
