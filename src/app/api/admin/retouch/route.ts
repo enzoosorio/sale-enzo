@@ -6,6 +6,7 @@ import { compareIroned } from "@/lib/capture/ironCheck";
 import { getObjectBytes, putObject } from "@/lib/r2";
 import { protectedIronEnabled } from "@/lib/retouch/config";
 import { localQwenStatus, qwenLocalProvider } from "@/lib/retouch/comfyLocal";
+import { ironFailureMessage } from "@/lib/retouch/failureMessage";
 import { geminiProvider, PROTECTED_IRON_PROMPT } from "@/lib/retouch/gemini";
 import { IRON_MODELS, ironModelSchema } from "@/lib/retouch/models";
 import { applyProtectedIron, boxesInCutout, encodeProtectedIron, extractIronGuide, prepareIronInput } from "@/lib/retouch/protectedIron";
@@ -144,6 +145,6 @@ export async function POST(req: Request) {
       .eq("ironed_version", version)
       .eq("ironed_status", "pending");
     console.error("retouch failed:", e instanceof Error ? e.message : e);
-    return NextResponse.json({ error: "No se pudo generar el planchado protegido. Se conserva el recorte." }, { status: 502 });
+    return NextResponse.json({ error: ironFailureMessage(e) }, { status: 502 });
   }
 }
